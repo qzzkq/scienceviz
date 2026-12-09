@@ -7,6 +7,9 @@ import tempfile
 import numpy as np
 
 root = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(root / "prototype"))
+from render_snapshot import find_renderer
+
 renderer = Path(sys.argv[1]).resolve()
 script = root / "prototype" / "render_snapshot.py"
 
@@ -29,3 +32,28 @@ with tempfile.TemporaryDirectory(prefix="scienceviz-test-") as tmp:
     assert np.array_equal(actual, density.transpose(2, 1, 0))
     missing = subprocess.run(command + ["--a", "0.5"], capture_output=True, text=True)
     assert missing.returncode != 0 and "в архиве нет снимка" in missing.stderr
+
+    wrong = tmp / "array.npy"
+    np.save(wrong, density)
+    invalid = subprocess.run(command + ["--snapshot", str(wrong)], capture_output=True, text=True)
+    assert invalid.returncode != 0 and "архив .npz" in invalid.stderr
+    assert "Traceback" not in invalid.stderr
+
+    for flag, path in (("--dump", image), ("--out", archive), ("--dump", archive)):
+        before = path.read_bytes()
+        conflict = subprocess.run(command + [flag, str(path)], capture_output=True, text=True)
+        assert conflict.returncode != 0 and "должны различаться" in conflict.stderr
+        assert path.read_bytes() == before
+
+    build = tmp / "windows-build"
+    debug = build / "Debug" / "scienceviz.exe"
+    debug.parent.mkdir(parents=True)
+    debug.touch()
+    assert find_renderer(build) == debug
+    release = build / "Release" / "scienceviz.exe"
+    release.parent.mkdir()
+    release.touch()
+    assert find_renderer(build) == release
+    single = build / "scienceviz.exe"
+    single.touch()
+    assert find_renderer(build) == single

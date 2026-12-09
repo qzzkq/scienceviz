@@ -156,6 +156,38 @@ def test_3d_linear_growth_matches_theory():
     assert out["dust_mass_drift"].max() < 1e-12
 
 
+def test_render_stops_at_requested_epoch():
+    import sys
+    from unittest.mock import patch
+
+    import render_snapshot
+    import web3d
+
+    gas_epochs, dm_epochs = [], []
+
+    class EarlySim(web3d.Sim3D):
+        def run_to_a(self, a_end):
+            assert a_end <= 0.1
+            gas_epochs.append(a_end)
+            super().run_to_a(a_end)
+
+    class EarlyPM(web3d.ParticleMesh):
+        def run(self, pos, u, a_start, a_out, **kwargs):
+            assert max(a_out) <= 0.1
+            dm_epochs.extend(a_out)
+            return super().run(pos, u, a_start, a_out, **kwargs)
+
+    for matter in ("adiabatic", "dm"):
+        argv = ["render_snapshot.py", "--size", "4", "--a", "0.1", "--matter", matter,
+                "--renderer", sys.executable]
+        with patch.object(sys, "argv", argv), patch.object(web3d, "Sim3D", EarlySim), \
+                patch.object(web3d, "ParticleMesh", EarlyPM), \
+                patch.object(render_snapshot.subprocess, "run") as render:
+            render_snapshot.main()
+            render.assert_called_once()
+    assert gas_epochs == [0.1] and dm_epochs == [0.1]
+
+
 if __name__ == "__main__":
     tests = [(name, f) for name, f in sorted(globals().items()) if name.startswith("test_")]
     for name, f in tests:

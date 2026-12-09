@@ -46,7 +46,7 @@ def initial_fields(n, length, cosmo, scale=1.0):
     return delta_k, delta, np.array(linear_velocity(delta_k, n, length, cosmo, A_INIT))
 
 
-def run_dark_matter(delta_k, n, length, cosmo, out, prefix="dm", dtype=np.float32):
+def run_dark_matter(delta_k, n, length, cosmo, out, prefix="dm", dtype=np.float32, a_out=A_OUT):
     """Частиц (2n)³ и сетка сил (2n)³ из тех же мод; плотность раскладывается на сетку газа n³.
 
     При равных сетке и числе частиц частицы отстают от точного решения на 0,2 ячейки,
@@ -55,18 +55,18 @@ def run_dark_matter(delta_k, n, length, cosmo, out, prefix="dm", dtype=np.float3
     pm, grid = ParticleMesh(2 * n, length, cosmo), ParticleMesh(n, length, cosmo)
     pos, u = zeldovich_particles(delta_k, n, length, cosmo, A_INIT, n_part=2 * n)
     out[f"{prefix}_init"] = grid.density(pos).astype(dtype)
-    pm.run(pos, u, A_INIT, A_OUT,
+    pm.run(pos, u, A_INIT, a_out,
            callback=lambda a, pos, u: out.__setitem__(key(prefix, a), grid.density(pos).astype(dtype)))
 
 
-def run_gas(kind, delta, vel, n, length, cosmo, out, prefix=None, dtype=np.float32):
+def run_gas(kind, delta, vel, n, length, cosmo, out, prefix=None, dtype=np.float32, a_out=A_OUT):
     gas = Gas("isothermal", cs=isothermal_cs(cosmo, n, length, JEANS_CELLS)) if kind == "isothermal" else Gas(kind)
     rho = 1 + delta
     p = (gas.gamma - 1) * rho * internal_energy(T_INIT) if kind == "adiabatic" else gas.cs**2 * rho
     sim = Sim3D(gas, Gas3D(gas).conserved(rho, vel, p, A_INIT), length / n, cosmo, cosmo.t_of_a(A_INIT))
     prefix = prefix or kind
     drift = []
-    for a in A_OUT:
+    for a in a_out:
         sim.run_to_a(a)
         rho, _, p = sim.primitives()
         out[key(prefix, a)] = rho.astype(dtype)
