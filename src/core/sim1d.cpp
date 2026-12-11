@@ -1,4 +1,5 @@
 #include "core/sim1d.hpp"
+#include "core/limiter.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -59,12 +60,6 @@ void validate(const Config1D& c) {
 Cell1D add(const Cell1D& a, const Cell1D& b, double scale) {
     return {a.rho + scale * b.rho, a.mom + scale * b.mom,
             a.energy + scale * b.energy};
-}
-
-double mc(double left, double right) {
-    if (left * right <= 0) return 0;
-    return std::copysign(std::min({2 * std::abs(left), 2 * std::abs(right),
-                                   0.5 * std::abs(left + right)}), left + right);
 }
 
 struct Primitive { double rho, velocity, pressure; };
@@ -185,9 +180,9 @@ std::vector<Cell1D> Sim1D::rhs(const std::vector<Cell1D>& cells) const {
             const auto& l = w[index(i - 1)];
             const auto& c = w[i];
             const auto& r = w[index(i + 1)];
-            slope[i] = {mc(c.rho - l.rho, r.rho - c.rho),
-                        mc(c.velocity - l.velocity, r.velocity - c.velocity),
-                        mc(c.pressure - l.pressure, r.pressure - c.pressure)};
+            slope[i] = {mc_slope(c.rho - l.rho, r.rho - c.rho),
+                        mc_slope(c.velocity - l.velocity, r.velocity - c.velocity),
+                        mc_slope(c.pressure - l.pressure, r.pressure - c.pressure)};
         }
     }
     std::vector<Cell1D> flux(n + 1);

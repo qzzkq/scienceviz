@@ -28,6 +28,7 @@ endif()
 add_library(svcore
     src/core/grid.cpp
     src/core/sim1d.cpp
+    src/core/hydro3d.cpp
 )
 target_include_directories(svcore PUBLIC src)
 
@@ -49,10 +50,14 @@ target_link_libraries(svcore_tests PRIVATE svcore)
 add_executable(grid_volume_tests tests/test_grid_volume.cpp)
 target_link_libraries(grid_volume_tests PRIVATE grid_volume)
 
+add_executable(hydro3d_tests tests/test_hydro3d.cpp)
+target_link_libraries(hydro3d_tests PRIVATE svcore)
+
 enable_testing()
 add_test(NAME scienceviz_tests COMMAND scienceviz_tests)
 add_test(NAME svcore_tests COMMAND svcore_tests)
 add_test(NAME grid_volume_tests COMMAND grid_volume_tests)
+add_test(NAME hydro3d_tests COMMAND hydro3d_tests)
 
 find_package(Python3 COMPONENTS Interpreter QUIET)
 if(Python3_Interpreter_FOUND)
@@ -65,5 +70,11 @@ if(Python3_Interpreter_FOUND)
             COMMAND ${Python3_EXECUTABLE} ${CMAKE_SOURCE_DIR}/tests/test_video_interpolation.py)
         add_test(NAME sim1d_reference
             COMMAND ${Python3_EXECUTABLE} ${CMAKE_SOURCE_DIR}/tests/test_sim1d.py $<TARGET_FILE:scienceviz_sim1d>)
+        execute_process(COMMAND ${Python3_EXECUTABLE} -c "import scipy.fft"
+            RESULT_VARIABLE SCIPY_RESULT OUTPUT_QUIET ERROR_QUIET)
+        if(SCIPY_RESULT EQUAL 0)
+            add_test(NAME hydro3d_reference
+                COMMAND ${Python3_EXECUTABLE} ${CMAKE_SOURCE_DIR}/tests/test_hydro3d.py $<TARGET_FILE:hydro3d_tests>)
+        endif()
     endif()
 endif()

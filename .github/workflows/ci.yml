@@ -19,8 +19,8 @@ jobs:
         with:
           python-version: '3.12'
 
-      - name: Install NumPy for integration test
-        run: python3 -m pip install numpy
+      - name: Install Python dependencies for reference tests
+        run: python3 -m pip install numpy scipy
 
       - name: Configure
         run: cmake -S . -B build -DCMAKE_BUILD_TYPE=${{ matrix.build_type }}
