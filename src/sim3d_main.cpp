@@ -1,4 +1,7 @@
 #include "core/sim3d.hpp"
+#ifdef SCIENCEVIZ_MPI_SIM3D
+#include "mpi/cosmology.hpp"
+#endif
 #include "grid_volume.hpp"
 #include "volume.hpp"
 
@@ -67,9 +70,9 @@ std::string save_snapshot(const Grid3D& grid, const fs::path& directory, int ind
     return name.str();
 }
 
-void log_mass(std::ostream& log, const svcore::Sim3D& sim, double initial_mass,
+template<class Simulation>
+void log_mass(std::ostream& log, const Simulation& sim, double initial_mass, double mass,
               const std::string& snapshot = {}) {
-    const double mass = sim.mass();
     log << sim.steps() << ',' << sim.time() << ',' << sim.scale_factor() << ',' << mass << ','
         << (mass - initial_mass) / initial_mass << ',' << snapshot << '\n';
     if (!log) throw std::runtime_error("не удалось записать лог массы");
@@ -77,51 +80,91 @@ void log_mass(std::ostream& log, const svcore::Sim3D& sim, double initial_mass,
 
 }  // namespace
 
-int main(int argc, char** argv) {
+int run(int argc, char** argv, int rank) {
     if (argc < 7) {
         std::cerr << "usage: scienceviz_sim3d initial_dir output_dir length omega_m a_start a_output...\n";
         return 1;
     }
-    try {
-        const fs::path output(argv[2]);
-        const double length = number(argv[3]);
-        const svcore::Cosmology cosmology(number(argv[4]));
-        const double a_start = number(argv[5]);
-        std::vector<double> times;
-        double previous_time = cosmology.t_of_a(a_start);
-        for (int i = 6; i < argc; ++i) {
-            const double time = cosmology.t_of_a(number(argv[i]));
-            if (!std::isfinite(time) || time <= previous_time)
-                throw std::invalid_argument("масштабные факторы снимков должны возрастать после a_start");
-            times.push_back(time);
-            previous_time = time;
-        }
+    const fs::path output(argv[2]);
+    const double length = number(argv[3]);
+    const svcore::Cosmology cosmology(number(argv[4]));
+    const double a_start = number(argv[5]);
+    std::vector<double> times;
+    double previous_time = cosmology.t_of_a(a_start);
+    for (int i = 6; i < argc; ++i) {
+        const double time = cosmology.t_of_a(number(argv[i]));
+        if (!std::isfinite(time) || time <= previous_time)
+            throw std::invalid_argument("масштабные факторы снимков должны возрастать после a_start");
+        times.push_back(time);
+        previous_time = time;
+    }
 
-        Grid3D grid = load_initial(argv[1]);
-        svcore::HydroConfig3D config;
-        config.dx = length / grid.nx();
-        svcore::Sim3D sim(std::move(grid), config, cosmology, a_start);
+    Grid3D grid;
+    if (rank == 0) grid = load_initial(argv[1]);
+    int n = grid.nx();
+    svcore::HydroConfig3D config;
+#ifdef SCIENCEVIZ_MPI_SIM3D
+    svmpi::check(MPI_Bcast(&n, 1, MPI_INT, 0, MPI_COMM_WORLD), "input size");
+    config.dx = length / n;
+    svmpi::DistributedCosmology sim(std::move(grid), config, cosmology, a_start, MPI_COMM_WORLD);
+    auto snapshot_grid = [&]() -> const Grid3D& { return sim.gather_density(); };
+#else
+    config.dx = length / n;
+    svcore::Sim3D sim(std::move(grid), config, cosmology, a_start);
+    auto snapshot_grid = [&]() -> const Grid3D& { return sim.grid(); };
+#endif
+    std::ofstream log;
+    if (rank == 0) {
         if (!fs::create_directories(output))
             throw std::runtime_error("каталог вывода уже существует: " + output.string());
-        std::ofstream log(output / "mass.csv");
+        log.open(output / "mass.csv");
         log << std::setprecision(17) << "step,time,a,mass,relative_mass_drift,snapshot\n";
-        const double mass0 = sim.mass();
-        int snapshot = 0;
-        log_mass(log, sim, mass0, save_snapshot(sim.grid(), output, snapshot++));
-        for (double time : times) {
-            while (sim.time() < time) {
-                sim.step_towards(time);
-                if (sim.time() < time) log_mass(log, sim, mass0);
-            }
-            log_mass(log, sim, mass0, save_snapshot(sim.grid(), output, snapshot++));
-            log.flush();
-            if (!log) throw std::runtime_error("не удалось записать лог массы");
-            std::cout << "a=" << sim.scale_factor() << " steps=" << sim.steps()
-                      << " mass=" << std::setprecision(12) << sim.mass() << std::endl;
+    }
+    const double mass0 = sim.mass();
+    int snapshot = 0;
+    auto record = [&](bool save) {
+        const double mass = sim.mass();
+        std::string name;
+        if (save) {
+            const auto& global = snapshot_grid();
+            if (rank == 0) name = save_snapshot(global, output, snapshot++);
         }
-    } catch (const std::exception& error) {
-        std::cerr << error.what() << '\n';
-        return 1;
+        if (rank == 0) log_mass(log, sim, mass0, mass, name);
+        return mass;
+    };
+    record(true);
+    for (double time : times) {
+        while (sim.time() < time) {
+            sim.step_towards(time);
+            if (sim.time() < time) record(false);
+        }
+        const double mass = record(true);
+        if (rank != 0) continue;
+        log.flush();
+        if (!log) throw std::runtime_error("не удалось записать лог массы");
+        std::cout << "a=" << sim.scale_factor() << " steps=" << sim.steps()
+                  << " mass=" << std::setprecision(12) << mass << std::endl;
     }
     return 0;
+}
+
+int main(int argc, char** argv) {
+    int rank = 0;
+#ifdef SCIENCEVIZ_MPI_SIM3D
+    MPI_Init(&argc, &argv);
+    MPI_Comm_rank(MPI_COMM_WORLD, &rank);
+#endif
+    try {
+        const int status = run(argc, argv, rank);
+#ifdef SCIENCEVIZ_MPI_SIM3D
+        MPI_Finalize();
+#endif
+        return status;
+    } catch (const std::exception& error) {
+        std::cerr << error.what() << '\n';
+#ifdef SCIENCEVIZ_MPI_SIM3D
+        MPI_Abort(MPI_COMM_WORLD, 1);
+#endif
+        return 1;
+    }
 }

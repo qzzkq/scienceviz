@@ -92,6 +92,16 @@ if(SV_ENABLE_MPI)
     target_include_directories(svmpi PUBLIC src)
     target_link_libraries(svmpi PUBLIC svcore MPI::MPI_CXX)
 
+    if(SCIENCEVIZ_BUILD_SIM3D)
+        add_library(svmpi_cosmo src/mpi/cosmology.cpp)
+        target_link_libraries(svmpi_cosmo PUBLIC svmpi svcosmo)
+        add_executable(svmpi_cosmo_tests tests/test_mpi_cosmology.cpp)
+        target_link_libraries(svmpi_cosmo_tests PRIVATE svmpi_cosmo)
+        add_executable(scienceviz_mpi_sim3d src/sim3d_main.cpp)
+        target_compile_definitions(scienceviz_mpi_sim3d PRIVATE SCIENCEVIZ_MPI_SIM3D)
+        target_link_libraries(scienceviz_mpi_sim3d PRIVATE svmpi_cosmo grid_volume)
+    endif()
+
     add_executable(svmpi_tests tests/test_mpi.cpp)
     target_link_libraries(svmpi_tests PRIVATE svmpi)
     add_executable(mpi_hello examples/mpi_hello.cpp)
@@ -105,6 +115,11 @@ if(SV_ENABLE_MPI)
     target_link_libraries(ch1_mpi_gas_wave PRIVATE svmpi)
 
     foreach(ranks 1 2 3)
+        if(SCIENCEVIZ_BUILD_SIM3D)
+            add_test(NAME mpi_cosmology_${ranks} COMMAND ${MPIEXEC_EXECUTABLE} ${MPIEXEC_NUMPROC_FLAG} ${ranks}
+                ${MPIEXEC_PREFLAGS} $<TARGET_FILE:svmpi_cosmo_tests> ${MPIEXEC_POSTFLAGS})
+            set_tests_properties(mpi_cosmology_${ranks} PROPERTIES TIMEOUT 60 PROCESSORS ${ranks})
+        endif()
         add_test(NAME gas_wave_${ranks} COMMAND ${MPIEXEC_EXECUTABLE} ${MPIEXEC_NUMPROC_FLAG} ${ranks}
             ${MPIEXEC_PREFLAGS} $<TARGET_FILE:ch1_mpi_gas_wave> ${MPIEXEC_POSTFLAGS})
         set_tests_properties(gas_wave_${ranks} PROPERTIES TIMEOUT 45 PROCESSORS ${ranks})

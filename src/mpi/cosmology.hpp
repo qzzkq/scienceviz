@@ -1,0 +1,47 @@
+#pragma once
+#include "core/cosmology.hpp"
+#include "core/poisson3d.hpp"
+#include "mpi/gas_exchange.hpp"
+#include "mpi/slab.hpp"
+
+#include <memory>
+#include <vector>
+
+namespace svmpi {
+
+// Rank zero owns the full input cube and FFTW workspace. Every rank owns its
+// integration slab. Collective methods must be called in the same order.
+class DistributedCosmology {
+public:
+    DistributedCosmology(svcore::Grid3D root_input, svcore::HydroConfig3D config,
+                         svcore::Cosmology cosmology, double a_start, MPI_Comm comm);
+    DistributedCosmology(const DistributedCosmology&) = delete;
+    DistributedCosmology& operator=(const DistributedCosmology&) = delete;
+
+    void step_towards(double limit);
+    double time() const { return time_; }
+    double scale_factor() const { return cosmology_.a_of_t(time_); }
+    std::size_t steps() const { return steps_; }
+    double mass() const;
+    const svcore::Grid3D& local_grid() const { return local_; }
+    const svcore::Grid3D& gather_density();
+
+private:
+    void transfer(svcore::Field field, bool gather);
+    void solve(double factor);
+
+    MPI_Comm comm_;
+    int rank_;
+    svcore::Grid3D full_, local_;
+    std::vector<int> counts_, offsets_;
+    std::vector<float> packed_, local_buffer_;
+    svcore::Cosmology cosmology_;
+    double volume_, time_;
+    std::size_t steps_ = 0;
+    std::unique_ptr<svcore::Poisson3D> poisson_;
+    std::unique_ptr<GasExchange> gas_exchange_;
+    std::unique_ptr<HaloExchange> phi_exchange_;
+    std::unique_ptr<svcore::Hydro3D> hydro_;
+};
+
+} // namespace svmpi
