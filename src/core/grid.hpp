@@ -14,9 +14,11 @@ enum class Field : int {
     MomY = 2,
     MomZ = 3,
     Phi = 4,
+    Energy = 5,
+    Entropy = 6,
 };
 
-constexpr int kFieldCount = 5;
+constexpr int kFieldCount = 7;
 
 const char* field_name(Field field);
 

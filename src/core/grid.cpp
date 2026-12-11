@@ -7,7 +7,9 @@ namespace svcore {
 
 namespace {
 
-const char* const kFieldNames[kFieldCount] = {"rho", "mom_x", "mom_y", "mom_z", "phi"};
+const char* const kFieldNames[kFieldCount] = {
+    "rho", "mom_x", "mom_y", "mom_z", "phi", "energy", "entropy",
+};
 
 }  // namespace
 

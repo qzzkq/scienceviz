@@ -97,19 +97,23 @@ void test_indexing() {
 
 void test_fields_are_separate() {
     Grid3D grid(3, 3, 3, 1);
-    CHECK(svcore::kFieldCount == 5);
+    CHECK(svcore::kFieldCount == 7);
 
     grid.fill(Field::Rho, 1.0f);
     grid.fill(Field::MomX, 2.0f);
     grid.fill(Field::MomY, 3.0f);
     grid.fill(Field::MomZ, 4.0f);
     grid.fill(Field::Phi, 5.0f);
+    grid.fill(Field::Energy, 6.0f);
+    grid.fill(Field::Entropy, 7.0f);
 
     CHECK(grid.at(Field::Rho, 1, 1, 1) == 1.0f);
     CHECK(grid.at(Field::MomX, 1, 1, 1) == 2.0f);
     CHECK(grid.at(Field::MomY, 1, 1, 1) == 3.0f);
     CHECK(grid.at(Field::MomZ, 1, 1, 1) == 4.0f);
     CHECK(grid.at(Field::Phi, 1, 1, 1) == 5.0f);
+    CHECK(grid.at(Field::Energy, 1, 1, 1) == 6.0f);
+    CHECK(grid.at(Field::Entropy, 1, 1, 1) == 7.0f);
 
     // Указатель на поле — плоский массив float, без обёрток: годится для GPU.
     float* rho = grid.data(Field::Rho);
@@ -119,6 +123,8 @@ void test_fields_are_separate() {
 
     CHECK(std::string(svcore::field_name(Field::Rho)) == "rho");
     CHECK(std::string(svcore::field_name(Field::MomZ)) == "mom_z");
+    CHECK(std::string(svcore::field_name(Field::Energy)) == "energy");
+    CHECK(std::string(svcore::field_name(Field::Entropy)) == "entropy");
 }
 
 // Гало по всем осям, включая рёбра и углы, равно периодическому продолжению.
