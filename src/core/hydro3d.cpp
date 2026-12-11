@@ -14,7 +14,7 @@ namespace {
 
 enum Component { Density, X, Y, Z, Energy, Entropy, Components };
 constexpr int Pressure = Energy;
-using State = std::array<double, Components>;
+using State = HydroSlabExchange::State;
 using Cells = std::vector<State>;
 
 constexpr std::array<Field, Components> kGasFields = {
@@ -22,13 +22,22 @@ constexpr std::array<Field, Components> kGasFields = {
 };
 
 struct PeriodicBlock {
-    explicit PeriodicBlock(const Grid3D& grid)
+    PeriodicBlock(const Grid3D& grid, const HydroSlabExchange* halo)
         : size{grid.nx(), grid.ny(), grid.nz()},
           stride{1, static_cast<std::size_t>(grid.nx()),
-                 static_cast<std::size_t>(grid.nx()) * grid.ny()} {}
+                 static_cast<std::size_t>(grid.nx()) * grid.ny()},
+          exchange(halo), begin(halo ? 2 * stride[2] : 0), end(begin + grid.own_count()) {
+        if (halo && (grid.nz() < 2 || grid.halo() < 2))
+            throw std::invalid_argument("distributed hydro needs two z planes and two halo layers");
+    }
+
+    void sync(Cells& values, int depth) const {
+        if (exchange) exchange->exchange(values.data() + begin, stride[2], size[2], depth);
+    }
 
     std::pair<std::size_t, std::size_t> neighbors(std::size_t i, int axis) const {
         const auto step = stride[axis];
+        if (exchange && axis == 2) return {i - step, i + step};
         const auto extent = static_cast<std::size_t>(size[axis]);
         const auto coord = i / step % extent;
         const auto wrap = step * (extent - 1);
@@ -38,6 +47,8 @@ struct PeriodicBlock {
 
     std::array<int, 3> size;
     std::array<std::size_t, 3> stride;
+    const HydroSlabExchange* exchange;
+    std::size_t begin, end;
 };
 
 bool positive(double value) {
@@ -61,13 +72,14 @@ void visit_own_cells(const Grid3D& grid, Visit visit) {
     }
 }
 
-Cells load_cells(const Grid3D& grid, const HydroConfig3D& c) {
+Cells load_cells(const Grid3D& grid, const HydroConfig3D& c, const PeriodicBlock& block) {
     if (grid.empty()) throw std::invalid_argument("Hydro3D: пустой блок");
     const int count = field_count(c);
     std::array<const float*, Components> fields{};
     for (int k = 0; k < count; ++k) fields[k] = grid.data(kGasFields[k]);
-    Cells cells(grid.own_count());
+    Cells cells(block.end + block.begin);
     visit_own_cells(grid, [&](std::size_t i, std::size_t offset) {
+        i += block.begin;
         for (int k = 0; k < count; ++k) {
             cells[i][k] = fields[k][offset];
             if (!std::isfinite(cells[i][k]))
@@ -79,10 +91,11 @@ Cells load_cells(const Grid3D& grid, const HydroConfig3D& c) {
     return cells;
 }
 
-void store_cells(Grid3D& grid, const Cells& cells, const HydroConfig3D& c) {
+void store_cells(Grid3D& grid, const Cells& cells, const HydroConfig3D& c, const PeriodicBlock& block) {
     const int count = field_count(c);
     constexpr double max_value = std::numeric_limits<float>::max();
-    for (const State& u : cells) {
+    for (std::size_t i = block.begin; i < block.end; ++i) {
+        const State& u = cells[i];
         for (int k = 0; k < count; ++k) {
             if (!std::isfinite(u[k]) || std::abs(u[k]) > max_value)
                 throw std::overflow_error("Hydro3D: результат вне диапазона float");
@@ -91,9 +104,11 @@ void store_cells(Grid3D& grid, const Cells& cells, const HydroConfig3D& c) {
     std::array<float*, Components> fields{};
     for (int k = 0; k < count; ++k) fields[k] = grid.data(kGasFields[k]);
     visit_own_cells(grid, [&](std::size_t i, std::size_t offset) {
+        i += block.begin;
         for (int k = 0; k < count; ++k) fields[k][offset] = static_cast<float>(cells[i][k]);
     });
-    for (int k = 0; k < count; ++k) grid.fill_halo_periodic(kGasFields[k]);
+    if (block.exchange) block.exchange->refresh_gas_halo(grid);
+    else for (int k = 0; k < count; ++k) grid.fill_halo_periodic(kGasFields[k]);
 }
 
 double kinetic(const State& u) {
@@ -120,10 +135,11 @@ double pressure(const Cells& cells, std::size_t i, const PeriodicBlock& block,
     return std::max(u[Entropy] * std::pow(u[Density], gm1) * entropy_to_pressure, p_floor);
 }
 
-void primitives(const Cells& cells, const PeriodicBlock& block, const HydroConfig3D& c,
+void primitives(Cells& cells, const PeriodicBlock& block, const HydroConfig3D& c,
                 double a, Cells& w) {
+    if (c.gas == GasKind3D::Adiabatic && c.dual_energy) block.sync(cells, 1);
     const double entropy_to_pressure = std::pow(a, -3 * (c.gamma - 1));
-    for (std::size_t i = 0; i < cells.size(); ++i) {
+    for (std::size_t i = block.begin; i < block.end; ++i) {
         const State& u = cells[i];
         const double rho = u[Density];
         w[i] = {rho, u[X] / rho, u[Y] / rho, u[Z] / rho,
@@ -181,12 +197,14 @@ State hll(const State& left, const State& right, int normal, const HydroConfig3D
     return flux;
 }
 
-void add_fluxes(Cells& target, const Cells& w, const PeriodicBlock& block,
+void add_fluxes(Cells& target, Cells& w, const PeriodicBlock& block,
                 const HydroConfig3D& c, double weight) {
     const int count = field_count(c);
+    block.sync(w, c.order);
     for (int axis = 0; axis < 3; ++axis) {
         if (block.size[axis] == 1) continue;
-        for (std::size_t i = 0; i < w.size(); ++i) {
+        const auto first_face = block.exchange && axis == 2 ? block.begin - block.stride[2] : block.begin;
+        for (std::size_t i = first_face; i < block.end; ++i) {
             const auto [prev, next] = block.neighbors(i, axis);
             State left = w[i];
             State right = w[next];
@@ -203,7 +221,8 @@ void add_fluxes(Cells& target, const Cells& w, const PeriodicBlock& block,
             }
         }
     }
-    for (State& u : target) u[Density] = std::max(u[Density], c.rho_floor);
+    for (std::size_t i = block.begin; i < block.end; ++i)
+        target[i][Density] = std::max(target[i][Density], c.rho_floor);
 }
 
 void set_thermal_state(State& u, double p, double a_power, double gm1) {
@@ -227,6 +246,7 @@ void apply_sources(const Grid3D& grid, Cells& cells, Cells& w, const PeriodicBlo
     const float* phi = grid.data(Field::Phi);
     const std::array<std::size_t, 3> stride{grid.stride_x(), grid.stride_y(), grid.stride_z()};
     visit_own_cells(grid, [&](std::size_t i, std::size_t offset) {
+        i += block.begin;
         State& u = cells[i];
         for (int d = 0; d < 3; ++d) {
             u[X + d] *= ratio;
@@ -242,7 +262,8 @@ void apply_sources(const Grid3D& grid, Cells& cells, Cells& w, const PeriodicBlo
 
 }  // namespace
 
-Hydro3D::Hydro3D(HydroConfig3D config) : config_(config) {
+Hydro3D::Hydro3D(HydroConfig3D config, const HydroSlabExchange* exchange)
+    : config_(config), exchange_(exchange) {
     const auto& c = config_;
     if (!positive(c.dx) || !positive(c.cfl) || c.cfl > 1 ||
         !positive(c.rho_floor) || c.rho_floor < std::numeric_limits<float>::denorm_min() ||
@@ -258,12 +279,13 @@ double Hydro3D::timestep(const Grid3D& grid, double a, double hubble) const {
     if (!positive(a) || !std::isfinite(hubble) || hubble < 0)
         throw std::invalid_argument("Hydro3D: неверные a или H");
     const auto& c = config_;
-    const PeriodicBlock block(grid);
-    const Cells cells = load_cells(grid, c);
+    const PeriodicBlock block(grid, exchange_);
+    Cells cells = load_cells(grid, c, block);
     Cells w(cells.size());
     primitives(cells, block, c, a, w);
     double max_speed = 0;
-    for (const State& cell : w) {
+    for (std::size_t i = block.begin; i < block.end; ++i) {
+        const State& cell = w[i];
         const double sound = sound_speed(cell, c);
         double speed = 0;
         for (int axis = 0; axis < 3; ++axis) {
@@ -283,8 +305,8 @@ void Hydro3D::step(Grid3D& grid, double dt, ScaleFactors3D a) const {
         throw std::invalid_argument("Hydro3D: неверный шаг по времени или масштабный фактор");
     }
     const auto& c = config_;
-    const PeriodicBlock block(grid);
-    Cells cells = load_cells(grid, c);
+    const PeriodicBlock block(grid, exchange_);
+    Cells cells = load_cells(grid, c, block);
     Cells w(cells.size());
     apply_sources(grid, cells, w, block, c, a.start, a.midpoint, 0);
     primitives(cells, block, c, a.midpoint, w);
@@ -297,7 +319,7 @@ void Hydro3D::step(Grid3D& grid, double dt, ScaleFactors3D a) const {
         primitives(stage, block, c, a.midpoint, w);
         const int count = field_count(c);
         // SSP-RK2: 1/2 U^n + 1/2 (U^(1) + dt L(U^(1))).
-        for (std::size_t i = 0; i < cells.size(); ++i) {
+        for (std::size_t i = block.begin; i < block.end; ++i) {
             for (int k = 0; k < count; ++k) cells[i][k] = 0.5 * (cells[i][k] + stage[i][k]);
         }
         add_fluxes(cells, w, block, c, 0.5 * weight);
@@ -306,22 +328,22 @@ void Hydro3D::step(Grid3D& grid, double dt, ScaleFactors3D a) const {
         primitives(cells, block, c, a.midpoint, w);
         const double gm1 = c.gamma - 1;
         const double a_power = std::pow(a.midpoint, 3 * gm1);
-        for (std::size_t i = 0; i < cells.size(); ++i)
+        for (std::size_t i = block.begin; i < block.end; ++i)
             set_thermal_state(cells[i], w[i][Pressure], a_power, gm1);
     }
     apply_sources(grid, cells, w, block, c, a.midpoint, a.end, 0);
-    store_cells(grid, cells, c);
+    store_cells(grid, cells, c, block);
 }
 
 void Hydro3D::gravity_kick(Grid3D& grid, double dt, double a_start, double a_end) const {
     if (!positive(dt) || !positive(a_start) || !positive(a_end))
         throw std::invalid_argument("Hydro3D: неверный полукик гравитации");
     const auto& c = config_;
-    const PeriodicBlock block(grid);
-    Cells cells = load_cells(grid, c);
+    const PeriodicBlock block(grid, exchange_);
+    Cells cells = load_cells(grid, c, block);
     Cells w(cells.size());
     apply_sources(grid, cells, w, block, c, a_start, a_end, dt);
-    store_cells(grid, cells, c);
+    store_cells(grid, cells, c, block);
 }
 
 }  // namespace svcore

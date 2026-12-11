@@ -2,6 +2,8 @@
 
 #include "core/grid.hpp"
 
+#include <array>
+
 namespace svcore {
 
 enum class GasKind3D { Dust, Isothermal, Adiabatic };
@@ -29,9 +31,19 @@ struct ScaleFactors3D {
 // Последовательная газодинамика на периодическом блоке с одинаковым dx по осям.
 // Grid3D хранит сопутствующие rho и rho*v, а для адиабатического газа также
 // E = P/(gamma-1) + rho*|v|^2/2 и S = P*rho^(1-gamma)*a^(3*(gamma-1)).
+// Two z halo planes on either side of the owned double-precision stage data.
+// The exchange object must outlive the solver.
+class HydroSlabExchange {
+public:
+    using State = std::array<double, 6>;
+    virtual ~HydroSlabExchange() = default;
+    virtual void exchange(State* first_owned, std::size_t plane, int nz, int depth) const = 0;
+    virtual void refresh_gas_halo(Grid3D& grid) const = 0;
+};
+
 class Hydro3D {
 public:
-    explicit Hydro3D(HydroConfig3D config = {});
+    explicit Hydro3D(HydroConfig3D config = {}, const HydroSlabExchange* exchange = nullptr);
 
     // Ограничения Куранта и max_dlna/H. a и H берутся в начале шага.
     double timestep(const Grid3D& grid, double a = 1.0, double hubble = 0.0) const;
@@ -46,6 +58,7 @@ public:
 
 private:
     HydroConfig3D config_;
+    const HydroSlabExchange* exchange_;
 };
 
 }  // namespace svcore
