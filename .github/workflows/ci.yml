@@ -22,8 +22,11 @@ jobs:
       - name: Install Python dependencies for reference tests
         run: python3 -m pip install numpy scipy
 
+      - name: Install FFTW
+        run: sudo apt-get update && sudo apt-get install -y libfftw3-dev
+
       - name: Configure
-        run: cmake -S . -B build -DCMAKE_BUILD_TYPE=${{ matrix.build_type }}
+        run: cmake -S . -B build -DCMAKE_BUILD_TYPE=${{ matrix.build_type }} -DSCIENCEVIZ_BUILD_SIM3D=ON
 
       - name: Build
         run: cmake --build build --parallel
