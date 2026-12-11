@@ -1,0 +1,34 @@
+{
+  "git_head": "ab76e91a71142e2e66aea009cd7d70c1de51eb95",
+  "solver_sha256": "3c7c017f5b6151f353720ee8c35dad680cedf419e1440cf31868249de095f405",
+  "cells_per_axis": 64,
+  "box_length_mpc_h": 25.0,
+  "gas": "adiabatic",
+  "seed": 42,
+  "a_init": 0.02,
+  "a_output": [
+    0.1,
+    0.25,
+    0.5,
+    1.0
+  ],
+  "started_at": "2026-12-11T20:40:24.356074+07:00",
+  "input_seconds": 0.04321558299125172,
+  "cpp_command": [
+    "build-cosmo/scienceviz_sim3d",
+    "out/qzz29-64/initial",
+    "out/qzz29-64/cpp",
+    "25.0",
+    "0.3175",
+    "0.02",
+    "0.1",
+    "0.25",
+    "0.5",
+    "1.0"
+  ],
+  "solver_exit_code": 0,
+  "solver_wall_seconds": 66.87160424998729,
+  "solver_user_seconds": 63.194764,
+  "solver_system_seconds": 3.132522,
+  "solver_peak_rss_bytes": 64929792
+}
