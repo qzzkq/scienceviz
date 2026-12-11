@@ -40,6 +40,10 @@ public:
     // Гало полей газа обновляется после шага.
     void step(Grid3D& grid, double dt, ScaleFactors3D a = {}) const;
 
+    // Полукик источников. Phi и его гало должны содержать потенциал в начале
+    // первого полукика или в конце второго полукика.
+    void gravity_kick(Grid3D& grid, double dt, double a_start, double a_end) const;
+
 private:
     HydroConfig3D config_;
 };

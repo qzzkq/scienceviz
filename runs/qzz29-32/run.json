@@ -1,0 +1,43 @@
+{
+  "git_head": "829dc065ff132ae6dfd3931e7a7497979d2ce6aa",
+  "solver_sha256": "3c7c017f5b6151f353720ee8c35dad680cedf419e1440cf31868249de095f405",
+  "comparison_script_sha256": "059a596f88fec1fcf5561322bc80b3fc3e696af906c751700dffba0593e987b9",
+  "numpy": "2.5.5",
+  "scipy": "1.18.1",
+  "size": 32,
+  "length": 25.0,
+  "omega_m": 0.3175,
+  "a_init": 0.02,
+  "a_out": [
+    0.1,
+    0.25,
+    0.5,
+    1.0
+  ],
+  "temperature_init": 100.0,
+  "seed": 42,
+  "gas": "adiabatic",
+  "gamma": 1.6666666666666667,
+  "cfl": 0.4,
+  "max_dlna": 0.01,
+  "input_sha256": {
+    "energy.f32": "06a5606812dd9cb96a8016c287ebbdc047585de791b0b7bd2fd560fb9c08c9df",
+    "entropy.f32": "0a8a713eb8ed024e223daf94702fc4a81465078c11b51284d9ba9426e2aa487e",
+    "mom_x.f32": "c88d932931f37e4883fa1537ae815a8026f4b4b1d4c49722266b18a2f231bee8",
+    "mom_y.f32": "9861fd2d8e61d3cfaf8ab9d4da99f0abfd014235bd2c4a174c85d3b751f35fe1",
+    "mom_z.f32": "4cb4d076b09d78791773cae0f0ce96f2da74fc3159b032ba2b6df5b4b9e621ec",
+    "rho.f32": "aa774ede2c0195c45a31d32aafa0d77cf7b72b221a4d12555c3b437ab793e0f4"
+  },
+  "cpp_command": [
+    "/Users/vladislav/NSU/scienceviz/build-cosmo/scienceviz_sim3d",
+    "out/qzz29-32/initial",
+    "out/qzz29-32/cpp",
+    "25.0",
+    "0.3175",
+    "0.02",
+    "0.1",
+    "0.25",
+    "0.5",
+    "1.0"
+  ]
+}

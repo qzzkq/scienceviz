@@ -53,11 +53,37 @@ target_link_libraries(grid_volume_tests PRIVATE grid_volume)
 add_executable(hydro3d_tests tests/test_hydro3d.cpp)
 target_link_libraries(hydro3d_tests PRIVATE svcore)
 
+option(SCIENCEVIZ_BUILD_SIM3D "Build the FFTW-based cosmological solver" OFF)
+if(SCIENCEVIZ_BUILD_SIM3D)
+    find_path(FFTW3_INCLUDE_DIR fftw3.h)
+    find_library(FFTW3_LIBRARY NAMES fftw3 libfftw3-3)
+    if(NOT FFTW3_INCLUDE_DIR OR NOT FFTW3_LIBRARY)
+        message(FATAL_ERROR "SCIENCEVIZ_BUILD_SIM3D needs the FFTW3 double-precision library and headers")
+    endif()
+
+    add_library(svcosmo
+        src/core/cosmology.cpp
+        src/core/poisson3d.cpp
+        src/core/sim3d.cpp
+    )
+    target_link_libraries(svcosmo PUBLIC svcore PRIVATE ${FFTW3_LIBRARY})
+    target_include_directories(svcosmo SYSTEM PRIVATE ${FFTW3_INCLUDE_DIR})
+
+    add_executable(scienceviz_sim3d src/sim3d_main.cpp)
+    target_link_libraries(scienceviz_sim3d PRIVATE svcosmo grid_volume)
+
+    add_executable(sim3d_tests tests/test_sim3d.cpp)
+    target_link_libraries(sim3d_tests PRIVATE svcosmo)
+endif()
+
 enable_testing()
 add_test(NAME scienceviz_tests COMMAND scienceviz_tests)
 add_test(NAME svcore_tests COMMAND svcore_tests)
 add_test(NAME grid_volume_tests COMMAND grid_volume_tests)
 add_test(NAME hydro3d_tests COMMAND hydro3d_tests)
+if(SCIENCEVIZ_BUILD_SIM3D)
+    add_test(NAME sim3d_tests COMMAND sim3d_tests)
+endif()
 
 find_package(Python3 COMPONENTS Interpreter QUIET)
 if(Python3_Interpreter_FOUND)

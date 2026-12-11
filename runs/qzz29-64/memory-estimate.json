@@ -1,0 +1,30 @@
+{
+  "measurements": {
+    "64": {
+      "observed_peak_rss_bytes": 64929792,
+      "working_buffers_bytes": 60698112
+    },
+    "128": {
+      "observed_peak_rss_bytes": 474890240,
+      "working_buffers_bytes": 473124352
+    }
+  },
+  "size_256_buffers_bytes": {
+    "two_float_grids_with_halo": 984256000,
+    "three_hydro_double_buffers": 2415919104,
+    "fftw_and_green_function": 337117184
+  },
+  "size_256_projected_rss_bytes": 3741523968,
+  "physical_bytes": 8589934592,
+  "macos_memory_pressure_free_percent": [
+    38,
+    38,
+    38
+  ],
+  "macos_estimated_headroom_bytes": [
+    3264175144.96,
+    3264175144.96,
+    3264175144.96
+  ],
+  "fits_current_headroom": false
+}

@@ -211,20 +211,33 @@ void set_thermal_state(State& u, double p, double a_power, double gm1) {
     u[Entropy] = p * std::pow(u[Density], -gm1) * a_power;
 }
 
-void expand(Cells& cells, Cells& w, const PeriodicBlock& block, const HydroConfig3D& c,
-            double a_start, double a_end) {
-    if (a_start == a_end) return;
+void apply_sources(const Grid3D& grid, Cells& cells, Cells& w, const PeriodicBlock& block,
+                   const HydroConfig3D& c, double a_start, double a_end, double dt_force) {
+    if (a_start == a_end && dt_force == 0) return;
     const bool adiabatic = c.gas == GasKind3D::Adiabatic;
     const double ratio = a_start / a_end;
     const double gm1 = c.gamma - 1;
     const double cooling = std::pow(ratio, 3 * gm1);
     const double a_power = std::pow(a_end, 3 * gm1);
     if (adiabatic) primitives(cells, block, c, a_start, w);
-    for (std::size_t i = 0; i < cells.size(); ++i) {
+
+    // Первый полукик применяет силу при a_start и затем трение: множители
+    // (1/a_start) * (a_start/a_end) сокращаются. Во втором сила берётся при a_end.
+    const double force_weight = dt_force / (2 * c.dx * a_end);
+    const float* phi = grid.data(Field::Phi);
+    const std::array<std::size_t, 3> stride{grid.stride_x(), grid.stride_y(), grid.stride_z()};
+    visit_own_cells(grid, [&](std::size_t i, std::size_t offset) {
         State& u = cells[i];
-        for (int k = X; k <= Z; ++k) u[k] *= ratio;
+        for (int d = 0; d < 3; ++d) {
+            u[X + d] *= ratio;
+            if (dt_force > 0) {
+                const double difference = static_cast<double>(phi[offset + stride[d]]) -
+                                          phi[offset - stride[d]];
+                u[X + d] -= force_weight * u[Density] * difference;
+            }
+        }
         if (adiabatic) set_thermal_state(u, w[i][Pressure] * cooling, a_power, gm1);
-    }
+    });
 }
 
 }  // namespace
@@ -273,7 +286,7 @@ void Hydro3D::step(Grid3D& grid, double dt, ScaleFactors3D a) const {
     const PeriodicBlock block(grid);
     Cells cells = load_cells(grid, c);
     Cells w(cells.size());
-    expand(cells, w, block, c, a.start, a.midpoint);
+    apply_sources(grid, cells, w, block, c, a.start, a.midpoint, 0);
     primitives(cells, block, c, a.midpoint, w);
     const double weight = dt / (a.midpoint * c.dx);
     if (c.order == 1) {
@@ -296,7 +309,18 @@ void Hydro3D::step(Grid3D& grid, double dt, ScaleFactors3D a) const {
         for (std::size_t i = 0; i < cells.size(); ++i)
             set_thermal_state(cells[i], w[i][Pressure], a_power, gm1);
     }
-    expand(cells, w, block, c, a.midpoint, a.end);
+    apply_sources(grid, cells, w, block, c, a.midpoint, a.end, 0);
+    store_cells(grid, cells, c);
+}
+
+void Hydro3D::gravity_kick(Grid3D& grid, double dt, double a_start, double a_end) const {
+    if (!positive(dt) || !positive(a_start) || !positive(a_end))
+        throw std::invalid_argument("Hydro3D: неверный полукик гравитации");
+    const auto& c = config_;
+    const PeriodicBlock block(grid);
+    Cells cells = load_cells(grid, c);
+    Cells w(cells.size());
+    apply_sources(grid, cells, w, block, c, a_start, a_end, dt);
     store_cells(grid, cells, c);
 }
 
