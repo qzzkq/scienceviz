@@ -22,15 +22,20 @@ export OMP_NUM_THREADS=1
 git rev-parse HEAD > "$output/revision"
 "$launcher" --version > "$output/mpi-version"
 modes=(fftw cg multigrid)
+run_solver() {
+    local mode=$1 run=$2
+    shift 2
+    local -a flags=()
+    case $mode in cg) flags+=(--cg);; multigrid) flags+=(--multigrid);; esac
+    "$@" "${launch[@]}" -n 3 "$build/scienceviz_mpi_sim3d" "$initial" "$run" \
+        25 0.3175 0.02 0.025 0.03 "${flags[@]}" "${solver_output_flag}"
+}
+solver_output_flag=--timings
 for rep in 0 1 2; do
     for offset in 0 1 2; do
         mode=${modes[(rep+offset)%3]}
-        flags=()
-        case $mode in cg) flags+=(--cg);; multigrid) flags+=(--multigrid);; esac
         run="$output/$mode-$rep"
-        /usr/bin/time -f %e -o "$run.seconds" "${launch[@]}" -n 3 \
-            "$build/scienceviz_mpi_sim3d" "$initial" "$run" 25 0.3175 0.02 0.025 0.03 \
-            --timings "${flags[@]}" > "$run.log"
+        run_solver "$mode" "$run" /usr/bin/time -f %e -o "$run.seconds" > "$run.log"
     done
 done
 python3 - "$output" <<'PY'
@@ -54,3 +59,10 @@ with (root/'summary.csv').open('w') as stream:
             drift = max(drift, *(abs(float(r['relative_mass_drift'])) for r in rows))
         writer.writerow([solver,median(times),drift,42])
 PY
+# Checkpoint I/O is outside the wall-time measurements.
+mkdir "$output/accuracy"
+solver_output_flag=--checkpoint
+for mode in "${modes[@]}"; do
+    run_solver "$mode" "$output/accuracy/$mode" > "$output/accuracy/$mode.log"
+done
+python3 runs/mpi-nodes/compare_fields.py "$output/accuracy" > "$output/field-errors.csv"
