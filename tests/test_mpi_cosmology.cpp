@@ -31,13 +31,13 @@ Grid3D initial_grid() {
     return grid;
 }
 
-bool compare(int rank, int size) {
+bool compare(int rank, int size, bool iterative) {
     svcore::Cosmology cosmo;
     svcore::HydroConfig3D config;
     config.dx = 2;
     svcore::Sim3D reference(initial_grid(), config, cosmo, 0.1);
     svmpi::DistributedCosmology sim(rank == 0 ? initial_grid() : Grid3D{},
-                                    config, cosmo, 0.1, MPI_COMM_WORLD);
+                                    config, cosmo, 0.1, MPI_COMM_WORLD, iterative);
     const auto slab = svmpi::split_z(nz, size, rank, 2);
     const double limit = cosmo.t_of_a(0.13);
     const double mass0 = reference.mass();
@@ -83,7 +83,9 @@ int main(int argc, char** argv) {
     MPI_Comm_rank(MPI_COMM_WORLD, &rank);
     MPI_Comm_size(MPI_COMM_WORLD, &size);
     try {
-        bool ok = compare(rank, size);
+        const bool fftw = compare(rank, size, false);
+        const bool cg = compare(rank, size, true);
+        bool ok = fftw && cg;
         MPI_Finalize();
         return ok ? 0 : 1;
     } catch (const std::exception& e) {

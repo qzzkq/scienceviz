@@ -2,6 +2,7 @@
 #include "core/cosmology.hpp"
 #include "core/poisson3d.hpp"
 #include "mpi/gas_exchange.hpp"
+#include "mpi/iterative_poisson.hpp"
 #include "mpi/slab.hpp"
 
 #include <memory>
@@ -14,7 +15,7 @@ namespace svmpi {
 class DistributedCosmology {
 public:
     DistributedCosmology(svcore::Grid3D root_input, svcore::HydroConfig3D config,
-                         svcore::Cosmology cosmology, double a_start, MPI_Comm comm);
+                         svcore::Cosmology cosmology, double a_start, MPI_Comm comm, bool iterative = false);
     DistributedCosmology(const DistributedCosmology&) = delete;
     DistributedCosmology& operator=(const DistributedCosmology&) = delete;
 
@@ -23,6 +24,7 @@ public:
     double scale_factor() const { return cosmology_.a_of_t(time_); }
     std::size_t steps() const { return steps_; }
     double mass() const;
+    PoissonConvergence convergence() const { return convergence_; }
     const svcore::Grid3D& local_grid() const { return local_; }
     const svcore::Grid3D& gather_density();
 
@@ -31,7 +33,10 @@ private:
     void solve(double factor);
 
     MPI_Comm comm_;
-    int rank_;
+    int rank_, global_nz_;
+    bool iterative_;
+    double dx_;
+    PoissonConvergence convergence_{};
     svcore::Grid3D full_, local_;
     std::vector<int> counts_, offsets_;
     std::vector<float> packed_, local_buffer_;

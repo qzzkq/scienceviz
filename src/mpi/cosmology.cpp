@@ -25,8 +25,8 @@ void copy_rows(Grid3D& grid, Field field, float* packed, bool pack) {
 }
 
 DistributedCosmology::DistributedCosmology(Grid3D root_input, svcore::HydroConfig3D config,
-                                           svcore::Cosmology cosmology, double a_start, MPI_Comm comm)
-    : comm_(comm), full_(std::move(root_input)), cosmology_(cosmology),
+                                           svcore::Cosmology cosmology, double a_start, MPI_Comm comm, bool iterative)
+    : comm_(comm), iterative_(iterative), dx_(config.dx), full_(std::move(root_input)), cosmology_(cosmology),
       volume_(config.dx * config.dx * config.dx), time_(cosmology.t_of_a(a_start)) {
     if (!std::isfinite(time_) || time_ <= 0) throw std::invalid_argument("invalid start epoch");
     int size;
@@ -34,6 +34,7 @@ DistributedCosmology::DistributedCosmology(Grid3D root_input, svcore::HydroConfi
     check(MPI_Comm_rank(comm_, &rank_), "cosmology rank");
     int dims[] = {full_.nx(), full_.ny(), full_.nz()};
     check(MPI_Bcast(dims, 3, MPI_INT, 0, comm_), "global grid dimensions");
+    global_nz_ = dims[2];
     const auto plane = static_cast<long long>(dims[0]) * dims[1];
     if (plane <= 0 || dims[2] <= 0 || plane > std::numeric_limits<int>::max() / dims[2])
         throw std::invalid_argument("global grid exceeds MPI int displacement range");
@@ -47,7 +48,7 @@ DistributedCosmology::DistributedCosmology(Grid3D root_input, svcore::HydroConfi
     local_buffer_.resize(counts_[rank_]);
     if (rank_ == 0) {
         packed_.resize(full_.own_count());
-        poisson_ = std::make_unique<svcore::Poisson3D>(full_, config.dx);
+        if (!iterative_) poisson_ = std::make_unique<svcore::Poisson3D>(full_, config.dx);
     }
     for (auto f : {Field::Rho, Field::MomX, Field::MomY, Field::MomZ, Field::Energy, Field::Entropy})
         transfer(f, false);
@@ -78,9 +79,13 @@ const Grid3D& DistributedCosmology::gather_density() {
 }
 
 void DistributedCosmology::solve(double factor) {
-    gather_density();
-    if (rank_ == 0) poisson_->solve(full_, factor);
-    transfer(Field::Phi, false);
+    if (iterative_) {
+        convergence_ = iterative_poisson(local_, global_nz_, dx_, factor, comm_);
+    } else {
+        gather_density();
+        if (rank_ == 0) poisson_->solve(full_, factor);
+        transfer(Field::Phi, false);
+    }
     phi_exchange_->exchange();
 }
 

@@ -84,9 +84,20 @@ void log_mass(std::ostream& log, const Simulation& sim, double initial_mass, dou
 }  // namespace
 
 int run(int argc, char** argv, int rank) {
+#ifdef SCIENCEVIZ_MPI_SIM3D
+    bool iterative = false;
 #ifdef SV_MPI_HDF5
-    const bool hdf = argc > 1 && std::string(argv[argc-1]) == "--hdf5";
-    if (hdf) --argc;
+    bool hdf = false;
+#endif
+    while (argc > 1) {
+        const std::string flag(argv[argc-1]);
+        if (flag == "--cg") iterative = true;
+#ifdef SV_MPI_HDF5
+        else if (flag == "--hdf5") hdf = true;
+#endif
+        else break;
+        --argc;
+    }
 #endif
     if (argc < 7) {
         std::cerr << "usage: scienceviz_sim3d initial_dir output_dir length omega_m a_start a_output...\n";
@@ -113,7 +124,7 @@ int run(int argc, char** argv, int rank) {
 #ifdef SCIENCEVIZ_MPI_SIM3D
     svmpi::check(MPI_Bcast(&n, 1, MPI_INT, 0, MPI_COMM_WORLD), "input size");
     config.dx = length / n;
-    svmpi::DistributedCosmology sim(std::move(grid), config, cosmology, a_start, MPI_COMM_WORLD);
+    svmpi::DistributedCosmology sim(std::move(grid), config, cosmology, a_start, MPI_COMM_WORLD, iterative);
     auto snapshot_grid = [&]() -> const Grid3D& { return sim.gather_density(); };
 #else
     config.dx = length / n;
@@ -127,9 +138,23 @@ int run(int argc, char** argv, int rank) {
         log.open(output / "mass.csv");
         log << std::setprecision(17) << "step,time,a,mass,relative_mass_drift,snapshot\n";
     }
+#ifdef SCIENCEVIZ_MPI_SIM3D
+    std::ofstream convergence;
+    if (rank == 0 && iterative) {
+        convergence.open(output / "poisson.csv");
+        convergence << std::setprecision(17) << "step,iterations,relative_residual\n";
+    }
+#endif
     const double mass0 = sim.mass();
     int snapshot = 0;
     auto record = [&](bool save) {
+#ifdef SCIENCEVIZ_MPI_SIM3D
+        if (rank == 0 && iterative) {
+            const auto stats = sim.convergence();
+            convergence << sim.steps() << ',' << stats.iterations << ',' << stats.relative_residual << '\n';
+            if (!convergence) throw std::runtime_error("failed to write Poisson diagnostics");
+        }
+#endif
         const double mass = sim.mass();
         std::string name;
 #ifdef SV_MPI_HDF5

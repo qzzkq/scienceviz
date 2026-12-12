@@ -94,7 +94,7 @@ if(SV_ENABLE_MPI)
     target_link_libraries(svmpi PUBLIC svcore MPI::MPI_CXX)
 
     if(SCIENCEVIZ_BUILD_SIM3D)
-        add_library(svmpi_cosmo src/mpi/cosmology.cpp)
+        add_library(svmpi_cosmo src/mpi/cosmology.cpp src/mpi/iterative_poisson.cpp)
         target_link_libraries(svmpi_cosmo PUBLIC svmpi svcosmo)
         add_executable(svmpi_cosmo_tests tests/test_mpi_cosmology.cpp)
         target_link_libraries(svmpi_cosmo_tests PRIVATE svmpi_cosmo)
