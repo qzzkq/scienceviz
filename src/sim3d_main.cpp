@@ -1,3 +1,6 @@
+#ifdef SV_MPI_HDF5
+#include "mpi/hdf_snapshot.hpp"
+#endif
 #include "core/sim3d.hpp"
 #ifdef SCIENCEVIZ_MPI_SIM3D
 #include "mpi/cosmology.hpp"
@@ -81,6 +84,10 @@ void log_mass(std::ostream& log, const Simulation& sim, double initial_mass, dou
 }  // namespace
 
 int run(int argc, char** argv, int rank) {
+#ifdef SV_MPI_HDF5
+    const bool hdf = argc > 1 && std::string(argv[argc-1]) == "--hdf5";
+    if (hdf) --argc;
+#endif
     if (argc < 7) {
         std::cerr << "usage: scienceviz_sim3d initial_dir output_dir length omega_m a_start a_output...\n";
         return 1;
@@ -125,6 +132,17 @@ int run(int argc, char** argv, int rank) {
     auto record = [&](bool save) {
         const double mass = sim.mass();
         std::string name;
+#ifdef SV_MPI_HDF5
+        if (save && hdf) {
+            std::ostringstream filename;
+            filename << "density_" << std::setfill('0') << std::setw(3) << snapshot++ << ".h5";
+            name = filename.str();
+            auto path = output / name;
+            const auto temp = path.string() + ".partial";
+            svmpi::write_hdf_density(temp, sim.local_grid(), n, sim.scale_factor(), MPI_COMM_WORLD);
+            if (rank == 0) fs::rename(temp, path);
+        } else
+#endif
         if (save) {
             const auto& global = snapshot_grid();
             if (rank == 0) name = save_snapshot(global, output, snapshot++);
