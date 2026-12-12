@@ -1,0 +1,92 @@
+mkdir -p ~/.codex/hooks && cat << 'EOF' > ~/.codex/hooks/keep_going.py
+#!/usr/bin/env python3
+import json, os, re, sys
+
+MAX_STREAK = 25
+STOP_FILE = "/tmp/codex-stop"
+COUNTER_FILE = "/tmp/codex-keepalive-streak"
+
+def read_streak():
+    try:
+        return int(open(COUNTER_FILE).read().strip())
+    except Exception:
+        return 0
+
+def write_streak(val):
+    with open(COUNTER_FILE, "w") as f:
+        f.write(str(val))
+
+def main():
+    payload = {}
+    try:
+        payload = json.load(sys.stdin)
+    except Exception:
+        pass
+
+    if os.path.exists(STOP_FILE):
+        write_streak(0)
+        return 0
+
+    cwd = payload.get("cwd") or os.getcwd()
+    tasks_path = os.path.join(cwd, "TASKS.md")
+    has_open_tasks = False
+    if os.path.exists(tasks_path):
+        txt = open(tasks_path, encoding="utf-8", errors="ignore").read()
+        has_open_tasks = bool(re.search(r"(?m)^\s*- \[ \]", txt))
+
+    force = os.getenv("CODEX_KEEPALIVE") == "1"
+    if not (has_open_tasks or force):
+        write_streak(0)
+        return 0
+
+    streak = read_streak() + 1
+    if streak > MAX_STREAK:
+        write_streak(0)
+        return 0
+    write_streak(streak)
+
+    reason = os.getenv(
+        "CODEX_KEEPALIVE_PROMPT",
+        "Не останавливайся. Прочитай TASKS.md, возьми следующую невыполненную задачу (- [ ]), "
+        "полностью реализуй её, проверь сборку/тесты и отметь её как - [x]. "
+        "Завершай работу только когда все пункты выполнены."
+    )
+    print(json.dumps({"decision": "block", "reason": reason}, ensure_ascii=False))
+    return 0
+
+if __name__ == "__main__":
+    raise SystemExit(main())
+EOF
+chmod +x ~/.codex/hooks/keep_going.py && cat << EOF > ~/.codex/hooks.json
+{
+  "hooks": {
+    "Stop": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python3 $HOME/.codex/hooks/keep_going.py",
+            "timeout": 10
+          }
+        ]
+      }
+    ]
+  }
+}
+EOF
+python3 -c '
+import os, re, shutil
+p = os.path.expanduser("~/.codex/config.toml")
+txt = open(p).read() if os.path.exists(p) else ""
+os.path.exists(p) and shutil.copy2(p, p + ".bak")
+parts = re.split(r"(?m)(?=^\[)", txt, maxsplit=1)
+head = re.sub(r"(?m)^(model|approval_policy|sandbox_mode)\s*=.*\n?", "", parts[0]).strip()
+tail = parts[1] if len(parts) > 1 else ""
+if re.search(r"(?m)^\[features\]", tail):
+    tail = re.sub(r"(?m)^codex_hooks\s*=.*\n?", "", tail)
+    tail = re.sub(r"(?m)^(\[features\]\s*\n)", r"\1codex_hooks = true\n", tail, count=1)
+else:
+    tail = "[features]\ncodex_hooks = true\n\n" + tail
+new_head = "model = \"gpt-6.2-astra\"\napproval_policy = \"never\"\nsandbox_mode = \"danger-full-access\"\n"
+open(p, "w").write(new_head + (head + "\n" if head else "") + "\n" + tail.strip() + "\n")
+' && echo "Хук и модель gpt-6.3-astra настроены!"

@@ -1,0 +1,238 @@
+--- a/core/grid.hpp
++++ b/core/grid.hpp
+@@ -6,7 +6,7 @@
+ 
+ namespace svcore {
+ 
+-// Поля газа на сетке. На каждое поле — свой плоский массив float, внутри ячейки
++// Поля газа на сетке. На каждое поле — свой плоский массив double, внутри ячейки
+ // нет ни указателей, ни объектов: такую раскладку можно без переделки отдать на GPU.
+ enum class Field : int {
+     Rho = 0,
+@@ -74,14 +74,14 @@
+         return px + static_cast<std::size_t>(sx_) * (py + static_cast<std::size_t>(sy_) * pz);
+     }
+ 
+-    float* data(Field field);
+-    const float* data(Field field) const;
++    double* data(Field field);
++    const double* data(Field field) const;
+ 
+-    float& at(Field field, int x, int y, int z) { return data(field)[index(x, y, z)]; }
+-    float at(Field field, int x, int y, int z) const { return data(field)[index(x, y, z)]; }
++    double& at(Field field, int x, int y, int z) { return data(field)[index(x, y, z)]; }
++    double at(Field field, int x, int y, int z) const { return data(field)[index(x, y, z)]; }
+ 
+-    void fill(Field field, float value);
+-    void fill_all(float value);
++    void fill(Field field, double value);
++    void fill_all(double value);
+ 
+     // Сумма по своим ячейкам, гало не учитывается.
+     double sum_own(Field field) const;
+@@ -95,15 +95,15 @@
+     // Каждый кусок непрерывен и содержит z_slab_count() элементов.
+     std::size_t z_slab_count() const { return plane_count() * static_cast<std::size_t>(halo_); }
+ 
+-    float* z_send_lo(Field field) { return data(field) + z_plane_offset(0); }
+-    float* z_send_hi(Field field) { return data(field) + z_plane_offset(nz_ - halo_); }
+-    float* z_recv_lo(Field field) { return data(field) + z_plane_offset(-halo_); }
+-    float* z_recv_hi(Field field) { return data(field) + z_plane_offset(nz_); }
++    double* z_send_lo(Field field) { return data(field) + z_plane_offset(0); }
++    double* z_send_hi(Field field) { return data(field) + z_plane_offset(nz_ - halo_); }
++    double* z_recv_lo(Field field) { return data(field) + z_plane_offset(-halo_); }
++    double* z_recv_hi(Field field) { return data(field) + z_plane_offset(nz_); }
+ 
+-    const float* z_send_lo(Field field) const { return data(field) + z_plane_offset(0); }
+-    const float* z_send_hi(Field field) const { return data(field) + z_plane_offset(nz_ - halo_); }
+-    const float* z_recv_lo(Field field) const { return data(field) + z_plane_offset(-halo_); }
+-    const float* z_recv_hi(Field field) const { return data(field) + z_plane_offset(nz_); }
++    const double* z_send_lo(Field field) const { return data(field) + z_plane_offset(0); }
++    const double* z_send_hi(Field field) const { return data(field) + z_plane_offset(nz_ - halo_); }
++    const double* z_recv_lo(Field field) const { return data(field) + z_plane_offset(-halo_); }
++    const double* z_recv_hi(Field field) const { return data(field) + z_plane_offset(nz_); }
+ 
+     // Начало плоскости z = const вместе с её гало по x и y.
+     std::size_t z_plane_offset(int z) const { return index(-halo_, -halo_, z); }
+@@ -111,8 +111,8 @@
+     static constexpr int kMaxHalo = 2;
+ 
+ private:
+-    std::vector<float>& field_data(Field field);
+-    const std::vector<float>& field_data(Field field) const;
++    std::vector<double>& field_data(Field field);
++    const std::vector<double>& field_data(Field field) const;
+ 
+     int nx_ = 0;
+     int ny_ = 0;
+@@ -121,7 +121,7 @@
+     int sx_ = 0;
+     int sy_ = 0;
+     int sz_ = 0;
+-    std::vector<float> fields_[kFieldCount];
++    std::vector<double> fields_[kFieldCount];
+ };
+ 
+ }  // namespace svcore
+--- a/core/grid.cpp
++++ b/core/grid.cpp
+@@ -67,39 +67,39 @@
+         && z >= -halo_ && z < nz_ + halo_;
+ }
+ 
+-std::vector<float>& Grid3D::field_data(Field field) {
++std::vector<double>& Grid3D::field_data(Field field) {
+     const int i = static_cast<int>(field);
+     assert(i >= 0 && i < kFieldCount);
+     return fields_[i];
+ }
+ 
+-const std::vector<float>& Grid3D::field_data(Field field) const {
++const std::vector<double>& Grid3D::field_data(Field field) const {
+     const int i = static_cast<int>(field);
+     assert(i >= 0 && i < kFieldCount);
+     return fields_[i];
+ }
+ 
+-float* Grid3D::data(Field field) { return field_data(field).data(); }
++double* Grid3D::data(Field field) { return field_data(field).data(); }
+ 
+-const float* Grid3D::data(Field field) const { return field_data(field).data(); }
++const double* Grid3D::data(Field field) const { return field_data(field).data(); }
+ 
+-void Grid3D::fill(Field field, float value) {
+-    std::vector<float>& cells = field_data(field);
++void Grid3D::fill(Field field, double value) {
++    std::vector<double>& cells = field_data(field);
+     const std::size_t n = cells.size();
+-    float* out = cells.data();
++    double* out = cells.data();
+     for (std::size_t i = 0; i < n; ++i) {
+         out[i] = value;
+     }
+ }
+ 
+-void Grid3D::fill_all(float value) {
++void Grid3D::fill_all(double value) {
+     for (int i = 0; i < kFieldCount; ++i) {
+         fill(static_cast<Field>(i), value);
+     }
+ }
+ 
+ double Grid3D::sum_own(Field field) const {
+-    const float* cells = data(field);
++    const double* cells = data(field);
+     double sum = 0.0;
+     for (int z = 0; z < nz_; ++z) {
+         for (int y = 0; y < ny_; ++y) {
+@@ -116,7 +116,7 @@
+     if (empty()) {
+         return;
+     }
+-    float* cells = data(field);
++    double* cells = data(field);
+     const int g = halo_;
+ 
+     // Три прохода по всё более широкому диапазону: так рёбра и углы получаются
+@@ -145,10 +145,10 @@
+     // 3) По z: целыми плоскостями, они лежат одним куском.
+     const std::size_t plane = plane_count();
+     for (int t = 1; t <= g; ++t) {
+-        const float* src_lo = cells + z_plane_offset(nz_ - t);
+-        float* dst_lo = cells + z_plane_offset(-t);
+-        const float* src_hi = cells + z_plane_offset(t - 1);
+-        float* dst_hi = cells + z_plane_offset(nz_ - 1 + t);
++        const double* src_lo = cells + z_plane_offset(nz_ - t);
++        double* dst_lo = cells + z_plane_offset(-t);
++        const double* src_hi = cells + z_plane_offset(t - 1);
++        double* dst_hi = cells + z_plane_offset(nz_ - 1 + t);
+         for (std::size_t i = 0; i < plane; ++i) {
+             dst_lo[i] = src_lo[i];
+             dst_hi[i] = src_hi[i];
+--- a/core/hydro3d.cpp
++++ b/core/hydro3d.cpp
+@@ -64,7 +64,7 @@
+ Cells load_cells(const Grid3D& grid, const HydroConfig3D& c) {
+     if (grid.empty()) throw std::invalid_argument("Hydro3D: пустой блок");
+     const int count = field_count(c);
+-    std::array<const float*, Components> fields{};
++    std::array<const double*, Components> fields{};
+     for (int k = 0; k < count; ++k) fields[k] = grid.data(kGasFields[k]);
+     Cells cells(grid.own_count());
+     visit_own_cells(grid, [&](std::size_t i, std::size_t offset) {
+@@ -81,17 +81,17 @@
+ 
+ void store_cells(Grid3D& grid, const Cells& cells, const HydroConfig3D& c) {
+     const int count = field_count(c);
+-    constexpr double max_value = std::numeric_limits<float>::max();
++    constexpr double max_value = std::numeric_limits<double>::max();
+     for (const State& u : cells) {
+         for (int k = 0; k < count; ++k) {
+             if (!std::isfinite(u[k]) || std::abs(u[k]) > max_value)
+-                throw std::overflow_error("Hydro3D: результат вне диапазона float");
+-        }
+-    }
+-    std::array<float*, Components> fields{};
++                throw std::overflow_error("Hydro3D: результат вне диапазона double");
++        }
++    }
++    std::array<double*, Components> fields{};
+     for (int k = 0; k < count; ++k) fields[k] = grid.data(kGasFields[k]);
+     visit_own_cells(grid, [&](std::size_t i, std::size_t offset) {
+-        for (int k = 0; k < count; ++k) fields[k][offset] = static_cast<float>(cells[i][k]);
++        for (int k = 0; k < count; ++k) fields[k][offset] = static_cast<double>(cells[i][k]);
+     });
+     for (int k = 0; k < count; ++k) grid.fill_halo_periodic(kGasFields[k]);
+ }
+@@ -224,7 +224,7 @@
+     // Первый полукик применяет силу при a_start и затем трение: множители
+     // (1/a_start) * (a_start/a_end) сокращаются. Во втором сила берётся при a_end.
+     const double force_weight = dt_force / (2 * c.dx * a_end);
+-    const float* phi = grid.data(Field::Phi);
++    const double* phi = grid.data(Field::Phi);
+     const std::array<std::size_t, 3> stride{grid.stride_x(), grid.stride_y(), grid.stride_z()};
+     visit_own_cells(grid, [&](std::size_t i, std::size_t offset) {
+         State& u = cells[i];
+@@ -245,8 +245,8 @@
+ Hydro3D::Hydro3D(HydroConfig3D config) : config_(config) {
+     const auto& c = config_;
+     if (!positive(c.dx) || !positive(c.cfl) || c.cfl > 1 ||
+-        !positive(c.rho_floor) || c.rho_floor < std::numeric_limits<float>::denorm_min() ||
+-        c.rho_floor > std::numeric_limits<float>::max() || !positive(c.e_floor) ||
++        !positive(c.rho_floor) || c.rho_floor < std::numeric_limits<double>::denorm_min() ||
++        c.rho_floor > std::numeric_limits<double>::max() || !positive(c.e_floor) ||
+         !std::isfinite(c.gamma) || c.gamma <= 1 || !std::isfinite(c.eta) || c.eta < 0 ||
+         !std::isfinite(c.sound_speed) || c.sound_speed < 0 || !positive(c.max_dlna) ||
+         (c.order != 1 && c.order != 2)) {
+--- a/core/poisson3d.cpp
++++ b/core/poisson3d.cpp
+@@ -83,7 +83,7 @@
+     double* real = w.real.get();
+     const double mean = grid.sum_own(Field::Rho) / w.count;
+     if (!std::isfinite(mean)) throw std::invalid_argument("Poisson3D: нечисловая плотность");
+-    const float* rho = grid.data(Field::Rho);
++    const double* rho = grid.data(Field::Rho);
+     std::size_t i = 0;
+     for (int z = 0; z < w.nz; ++z) {
+         for (int y = 0; y < w.ny; ++y) {
+@@ -100,16 +100,16 @@
+     }
+     fftw_execute(w.inverse.get());
+     for (i = 0; i < w.count; ++i) {
+-        if (!std::isfinite(real[i]) || std::abs(real[i]) > std::numeric_limits<float>::max())
+-            throw std::overflow_error("Poisson3D: результат вне диапазона float");
++        if (!std::isfinite(real[i]) || std::abs(real[i]) > std::numeric_limits<double>::max())
++            throw std::overflow_error("Poisson3D: результат вне диапазона double");
+     }
+ 
+-    float* phi = grid.data(Field::Phi);
++    double* phi = grid.data(Field::Phi);
+     i = 0;
+     for (int z = 0; z < w.nz; ++z) {
+         for (int y = 0; y < w.ny; ++y) {
+             const auto row = grid.index(0, y, z);
+-            for (int x = 0; x < w.nx; ++x) phi[row + x] = static_cast<float>(real[i++]);
++            for (int x = 0; x < w.nx; ++x) phi[row + x] = static_cast<double>(real[i++]);
+         }
+     }
+     grid.fill_halo_periodic(Field::Phi);

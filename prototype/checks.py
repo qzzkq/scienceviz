@@ -10,7 +10,7 @@ from ics import measure_power
 
 def mass_drift(rho):
     """Относительное отклонение средней плотности от 1 (единицы кода: ρ̄ = 1)."""
-    return abs(rho.mean() - 1)
+    return abs(rho.mean(dtype=np.float64) - 1)
 
 
 def growth_ratio(delta_start, a_start, delta, a, length, cosmo, kmax=None):

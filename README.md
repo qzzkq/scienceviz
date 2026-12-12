@@ -138,9 +138,9 @@ python3 prototype/render_snapshot.py --snapshot prototype/output/web3d_64.npz --
 
 `--matter` выбирает `adiabatic`, `isothermal`, `dust` или `dm`; `--a` — момент снимка: `0.1`, `0.25`, `0.5` или `1.0`. `--dump prototype/output/cube.f32` дополнительно сохраняет куб для рендера. В Python плотность индексируется как `[x,y,z]`, при передаче в C++ оси переставляются так, чтобы x был самым быстрым индексом. Для передачи используется float32.
 
-Для этого пути 3D-расчёт выполняется в Python. C++-ядро уже умеет считать газ
-в 1D; 3D-эволюция, гравитация и MPI в нём пока не реализованы. Передаточная
-функция рендера пока настроена на синтетические данные.
+Для этого пути 3D-расчёт с гравитацией выполняется в Python. В C++ одномерный
+решатель считает газ, а отдельный MPI-пример проверяет обмен гало на задаче
+трёхмерной диффузии. Передаточная функция рендера настроена на синтетические данные.
 
 `ctest --test-dir build --output-on-failure` проверяет также передачу снимка через сетку и рендер, если при конфигурации CMake найден Python с NumPy.
 
@@ -192,8 +192,10 @@ python prototype/render_video.py --snapshot prototype/output/web3d_64.npz --came
 
 ## Графики замеров MPI
 
+Сборка MPI, проверка обмена гало и получение CSV через `scripts/benchmark_diffusion.py` описаны в [инструкции по диффузии](docs/mpi.md).
+
 ```bash
-python prototype/plot_timings.py build/mpi-timings.csv --out build/mpi-timings.png
+python prototype/plot_timings.py out/mpi-benchmark/timings-phases.csv --out build/mpi-timings.png
 ```
 
 Скрипту нужен Matplotlib и CSV с колонками `processes,phase,elapsed_ms`.
@@ -204,7 +206,7 @@ python prototype/plot_timings.py build/mpi-timings.csv --out build/mpi-timings.p
 
 ## src/core
 
-Ядро симулятора находится в библиотеке `svcore`. Сетка
+Библиотека `svcore` содержит газовые решатели для 1D и 3D. Сетка
 `svcore::Grid3D` — локальный блок `nx*ny*nz` своих ячеек плюс гало толщиной 1
 или 2. На каждое поле (`rho`, `mom_x`, `mom_y`, `mom_z`, `phi`, `energy`,
 `entropy`) выделяется свой плоский массив `float`.
