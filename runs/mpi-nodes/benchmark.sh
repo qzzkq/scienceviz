@@ -18,7 +18,14 @@ output=$(realpath "$output")
 export OMP_NUM_THREADS=1
 "${launch[@]}" -n 3 "$build/mpi_hello" --min-hosts "$required" > "$output/placement.log"
 "${launch[@]}" -n 2 "$build/mpi_hello" --min-hosts "$((required < 2 ? 1 : 2))" > "$output/pair.log"
-"${launch[@]}" -n 2 "$build/mpi_pingpong" > "$output/network.csv"
+for first in 0 1; do
+    for ((second=first+1; second<3; ++second)); do
+        "${launch[@]}" -n 3 "$build/mpi_pingpong" --pair "$first" "$second" \
+            > "$output/network-$first-$second.csv"
+    done
+done
+# Preserve the original first-pair report for existing consumers.
+cp "$output/network-0-1.csv" "$output/network.csv"
 git rev-parse HEAD > "$output/revision"
 "$launcher" --version > "$output/mpi-version"
 modes=(fftw cg multigrid)
