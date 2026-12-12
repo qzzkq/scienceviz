@@ -20,6 +20,7 @@ struct HydroConfig3D {
     double eta = 0.01;
     double max_dlna = 0.01;
     int order = 2;
+    bool cuda_flux = false;
 };
 
 struct ScaleFactors3D {

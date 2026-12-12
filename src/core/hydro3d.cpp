@@ -1,5 +1,8 @@
 #include "core/hydro3d.hpp"
-#include "core/limiter.hpp"
+#include "core/hydro_flux.hpp"
+#ifdef SV_CUDA_GAS
+#include "core/hydro_cuda.hpp"
+#endif
 
 #include <algorithm>
 #include <array>
@@ -12,9 +15,7 @@
 namespace svcore {
 namespace {
 
-enum Component { Density, X, Y, Z, Energy, Entropy, Components };
-constexpr int Pressure = Energy;
-using State = HydroSlabExchange::State;
+using namespace hydro_detail;
 using Cells = std::vector<State>;
 
 constexpr std::array<Field, Components> kGasFields = {
@@ -111,10 +112,6 @@ void store_cells(Grid3D& grid, const Cells& cells, const HydroConfig3D& c, const
     else for (int k = 0; k < count; ++k) grid.fill_halo_periodic(kGasFields[k]);
 }
 
-double kinetic(const State& u) {
-    return 0.5 * (u[X] * u[X] + u[Y] * u[Y] + u[Z] * u[Z]) / u[Density];
-}
-
 double pressure(const Cells& cells, std::size_t i, const PeriodicBlock& block,
                 const HydroConfig3D& c, double entropy_to_pressure) {
     const State& u = cells[i];
@@ -147,77 +144,39 @@ void primitives(Cells& cells, const PeriodicBlock& block, const HydroConfig3D& c
     }
 }
 
-double sound_speed(const State& w, const HydroConfig3D& c) {
-    if (c.gas == GasKind3D::Dust) return 0;
-    if (c.gas == GasKind3D::Isothermal) return c.sound_speed;
-    return std::sqrt(c.gamma * w[Pressure] / w[Density]);
-}
-
-State reconstruct(const State& left, const State& center, const State& right, double side) {
-    State w{};
-    for (int k = 0; k < Components; ++k) {
-        w[k] = center[k] + side * mc_slope(center[k] - left[k], right[k] - center[k]);
-    }
-    return w;
-}
-
-State conserved(const State& w, const HydroConfig3D& c) {
-    const double rho = w[Density];
-    State u{rho, rho * w[X], rho * w[Y], rho * w[Z], 0, 0};
-    if (c.gas == GasKind3D::Adiabatic) u[Energy] = w[Pressure] / (c.gamma - 1) + kinetic(u);
-    return u;
-}
-
-State physical_flux(const State& u, const State& w, int normal) {
-    State f{};
-    for (int k = Density; k < Energy; ++k) f[k] = u[k] * w[normal];
-    f[normal] += w[Pressure];
-    f[Energy] = (u[Energy] + w[Pressure]) * w[normal];
-    return f;
-}
-
-State hll(const State& left, const State& right, int normal, const HydroConfig3D& c) {
-    const double cl = sound_speed(left, c);
-    const double cr = sound_speed(right, c);
-    const double sl = std::min({left[normal] - cl, right[normal] - cr, 0.0});
-    const double sr = std::max({left[normal] + cl, right[normal] + cr, 0.0});
-    if (sr == sl) return {};
-
-    const State ul = conserved(left, c);
-    const State ur = conserved(right, c);
-    const State fl = physical_flux(ul, left, normal);
-    const State fr = physical_flux(ur, right, normal);
-    State flux{};
-    const int hll_count = c.gas == GasKind3D::Adiabatic ? Entropy : Energy;
-    for (int k = 0; k < hll_count; ++k) {
-        flux[k] = (sr * fl[k] - sl * fr[k] + sl * sr * (ur[k] - ul[k])) / (sr - sl);
-    }
-    // Удельную энтропию переносит поток массы с наветренной стороны.
-    flux[Entropy] = flux[Density] * (flux[Density] > 0 ? left[Entropy] : right[Entropy]);
-    return flux;
-}
-
 void add_fluxes(Cells& target, Cells& w, const PeriodicBlock& block,
                 const HydroConfig3D& c, double weight) {
     const int count = field_count(c);
     block.sync(w, c.order);
+#ifdef SV_CUDA_GAS
+    if (c.cuda_flux) {
+        cuda_add_fluxes(target.data(), w.data(), block.size, block.begin, block.end, c, weight);
+        return;
+    }
+#endif
     for (int axis = 0; axis < 3; ++axis) {
         if (block.size[axis] == 1) continue;
         const auto first_face = block.exchange && axis == 2 ? block.begin - block.stride[2] : block.begin;
-        for (std::size_t i = first_face; i < block.end; ++i) {
-            const auto [prev, next] = block.neighbors(i, axis);
-            State left = w[i];
-            State right = w[next];
-            if (c.order == 2) {
-                left = reconstruct(w[prev], w[i], w[next], 0.5);
-                right = reconstruct(w[i], w[next], w[block.neighbors(next, axis).second], -0.5);
-            }
-            const State flux = hll(left, right, X + axis, c);
-            // Каждая грань, включая периодический стык, даёт один общий поток.
-            for (int k = 0; k < count; ++k) {
-                const double change = weight * flux[k];
-                target[i][k] -= change;
-                target[next][k] += change;
+        const auto stride = block.stride[axis];
+        const int extent = block.size[axis];
+        const bool halo_axis = block.exchange && axis == 2;
+        const int faces = extent + (halo_axis ? 1 : 0);
+        const auto line_count = (block.end-first_face)/faces;
+        // Each periodic line belongs to one worker, including its wrap face.
+#ifdef _OPENMP
+#pragma omp parallel for schedule(static) if(block.end-block.begin >= 16384)
+#endif
+        for (std::size_t line = 0; line < line_count; ++line) {
+            const auto start = first_face + (line/stride)*stride*extent + line%stride;
+            for (int face = 0; face < faces; ++face) {
+                const auto i = start + face*stride;
+                const auto next = !halo_axis && face+1 == faces ? start : i+stride;
+                const State flux = face_flux(w.data(), i, stride, extent, halo_axis, axis, c);
+                for (int k = 0; k < count; ++k) {
+                    const double change = weight * flux[k];
+                    target[i][k] -= change;
+                    target[next][k] += change;
+                }
             }
         }
     }
@@ -265,6 +224,9 @@ void apply_sources(const Grid3D& grid, Cells& cells, Cells& w, const PeriodicBlo
 Hydro3D::Hydro3D(HydroConfig3D config, const HydroSlabExchange* exchange)
     : config_(config), exchange_(exchange) {
     const auto& c = config_;
+#ifndef SV_CUDA_GAS
+    if (c.cuda_flux) throw std::invalid_argument("CUDA gas requires SV_CUDA_GAS=ON");
+#endif
     if (!positive(c.dx) || !positive(c.cfl) || c.cfl > 1 ||
         !positive(c.rho_floor) || c.rho_floor < std::numeric_limits<float>::denorm_min() ||
         c.rho_floor > std::numeric_limits<float>::max() || !positive(c.e_floor) ||

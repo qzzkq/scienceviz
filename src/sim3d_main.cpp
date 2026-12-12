@@ -142,15 +142,19 @@ void log_mass(std::ostream& log, const Simulation& sim, double initial_mass, dou
 }  // namespace
 
 int run(int argc, char** argv, int rank) {
+    bool cuda_flux = false;
 #ifdef SCIENCEVIZ_MPI_SIM3D
     GravityMode mode = GravityMode::fftw;
     bool profile = false, checkpoint = false, restart = false;
 #ifdef SV_MPI_HDF5
     bool hdf = false;
 #endif
+#endif
     while (argc > 1) {
         const std::string flag(argv[argc-1]);
-        if (flag == "--checkpoint") checkpoint = true;
+        if (flag == "--cuda-gas") cuda_flux = true;
+#ifdef SCIENCEVIZ_MPI_SIM3D
+        else if (flag == "--checkpoint") checkpoint = true;
         else if (flag == "--restart") restart = true;
         else if (flag == "--timings") profile = true;
         else if (flag == "--cg" || flag == "--multigrid") {
@@ -162,10 +166,10 @@ int run(int argc, char** argv, int rank) {
 #ifdef SV_MPI_HDF5
         else if (flag == "--hdf5") hdf = true;
 #endif
+#endif
         else break;
         --argc;
     }
-#endif
     if (argc < 7) {
         std::cerr << "usage: scienceviz_sim3d initial_dir output_dir length omega_m a_start a_output...\n";
         return 1;
@@ -206,6 +210,7 @@ int run(int argc, char** argv, int rank) {
 #endif
     int n = grid.nx();
     svcore::HydroConfig3D config;
+    config.cuda_flux = cuda_flux;
 #ifdef SCIENCEVIZ_MPI_SIM3D
     svmpi::check(MPI_Bcast(&n, 1, MPI_INT, 0, MPI_COMM_WORLD), "input size");
     config.dx = length / n;

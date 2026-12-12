@@ -290,3 +290,30 @@ mpiexec -n 3 ./build/scienceviz_mpi_sim3d run1/checkpoint-* run2 25 0.3175 0.025
 В `poisson.csv` записываются число V-циклов и отношение нормы остатка к
 начальной норме. Порог остановки — 1e-8. При перезапуске сохраните флаг
 `--multigrid`. Каждый процесс хранит полный массив грубой поправки.
+
+### Расчёт газовых потоков на одном узле (QZZ-33)
+
+Для CPU включите `-DSV_HYDRO_OPENMP=ON` при конфигурации и задайте число
+потоков через `OMP_NUM_THREADS`. Каждый поток обрабатывает независимые линии
+ячеек. На блоках меньше 16 384 ячеек цикл выполняется последовательно.
+
+Для NVIDIA включите также `-DSV_CUDA_GAS=ON`. Пример для RTX 4050:
+
+```bash
+cmake -S . -B build-gpu -DCMAKE_BUILD_TYPE=Release -DSCIENCEVIZ_BUILD_SIM3D=ON \
+    -DSV_HYDRO_OPENMP=ON -DSV_CUDA_GAS=ON -DCMAKE_CUDA_ARCHITECTURES=89
+cmake --build build-gpu -j4
+OMP_NUM_THREADS=2 ctest --test-dir build-gpu -R hydro_cuda_step --output-on-failure
+build-gpu/scienceviz_sim3d initial run-gpu 25 0.3175 0.02 0.025 --cuda-gas
+```
+
+Флаг `--cuda-gas` работает и у MPI-решателя. GPU вычисляет реконструкцию,
+потоки HLL и их вклад в консервативные переменные на каждой стадии.
+Восстановление давления, источники, обмен гало и решение уравнения Пуассона
+в этой версии выполняются на CPU. Данные передаются между CPU и GPU на
+каждой газовой стадии.
+
+Для замера полного газового шага на 64³ используйте `hydro3d_tests
+--benchmark-cpu` или `hydro3d_tests --benchmark-cuda`. Каждая команда выводит
+миллисекунды семи шагов после одного прогрева. Замер включает выделение
+памяти и копирование внутри шага. [Измерения QZZ-33](runs/qzz33/benchmark.csv)

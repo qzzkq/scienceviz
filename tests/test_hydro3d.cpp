@@ -4,6 +4,7 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <chrono>
 #include <iomanip>
 #include <iostream>
 #include <stdexcept>
@@ -191,12 +192,63 @@ void dump_reference_case() {
     dump_grid(grid);
 }
 
+Grid3D wave_grid(int n) {
+    Grid3D grid(n, n, n, 2);
+    visit_cells(grid, [&](int x, int y, int z) {
+        const double phase = (2 * std::acos(-1.0)/n) * (x+2*y+3*z);
+        const double rho = 1 + 0.1*std::sin(phase);
+        const double v = 0.2*std::cos(phase);
+        set_adiabatic_cell(grid, x, y, z, rho, {v, -0.5*v, 2*v}, 0.3*rho, 5.0/3, 1.0);
+    });
+    return grid;
+}
+
+void compare_cuda_step() {
+    for (auto gas : {GasKind3D::Dust, GasKind3D::Isothermal, GasKind3D::Adiabatic}) {
+        for (int order : {1, 2}) {
+            auto cpu = wave_grid(32);
+            auto gpu = cpu;
+            HydroConfig3D c;
+            c.gas = gas;
+            c.sound_speed = 0.5;
+            c.order = order;
+            Hydro3D(c).step(cpu, 0.05, {1, 1.001, 1.002});
+            c.cuda_flux = true;
+            Hydro3D(c).step(gpu, 0.05, {1, 1.001, 1.002});
+            for (auto field : kFields)
+                for (std::size_t i = 0; i < cpu.total_count(); ++i)
+                    require(std::abs(cpu.data(field)[i] - gpu.data(field)[i]) <= 1e-6,
+                            "CUDA gas step differs from CPU");
+        }
+    }
+}
+
+void benchmark_step(bool cuda) {
+    auto grid = wave_grid(64);
+    HydroConfig3D config;
+    config.cuda_flux = cuda;
+    Hydro3D hydro(config);
+    hydro.step(grid, 0.05); // Warm up the allocator, runtime and device.
+    for (int step = 0; step < 7; ++step) {
+        const auto start = std::chrono::steady_clock::now();
+        hydro.step(grid, 0.05);
+        const std::chrono::duration<double, std::milli> elapsed = std::chrono::steady_clock::now()-start;
+        std::cout << elapsed.count() << '\n';
+    }
+}
+
 }  // namespace
 
 int main(int argc, char** argv) {
     try {
         if (argc == 2 && std::string(argv[1]) == "--dump-reference") {
             dump_reference_case();
+        } else if (argc == 2 && std::string(argv[1]) == "--compare-cuda") {
+            compare_cuda_step();
+        } else if (argc == 2 && std::string(argv[1]) == "--benchmark-cpu") {
+            benchmark_step(false);
+        } else if (argc == 2 && std::string(argv[1]) == "--benchmark-cuda") {
+            benchmark_step(true);
         } else {
             test_sod();
             test_uniform_expansion();
