@@ -10,9 +10,9 @@
 namespace {
 using svcore::Field;
 using svcore::Grid3D;
-constexpr int nx = 10, ny = 8, nz = 17;
+constexpr int nx = 10, ny = 8;
 
-Grid3D initial_grid() {
+Grid3D initial_grid(int nz) {
     Grid3D grid(nx, ny, nz, 2);
     const double tau = 2 * std::acos(-1.0);
     for (int z = 0; z < nz; ++z)
@@ -31,13 +31,14 @@ Grid3D initial_grid() {
     return grid;
 }
 
-bool compare(int rank, int size, bool iterative) {
+bool compare(int rank, int size, svmpi::GravityMode mode) {
+    const int nz = mode == svmpi::GravityMode::multigrid ? 16 : 17;
     svcore::Cosmology cosmo;
     svcore::HydroConfig3D config;
     config.dx = 2;
-    svcore::Sim3D reference(initial_grid(), config, cosmo, 0.1);
-    svmpi::DistributedCosmology sim(rank == 0 ? initial_grid() : Grid3D{},
-                                    config, cosmo, 0.1, MPI_COMM_WORLD, iterative);
+    svcore::Sim3D reference(initial_grid(nz), config, cosmo, 0.1);
+    svmpi::DistributedCosmology sim(rank == 0 ? initial_grid(nz) : Grid3D{},
+                                    config, cosmo, 0.1, MPI_COMM_WORLD, mode);
     const auto slab = svmpi::split_z(nz, size, rank, 2);
     const double limit = cosmo.t_of_a(0.13);
     const double mass0 = reference.mass();
@@ -83,9 +84,10 @@ int main(int argc, char** argv) {
     MPI_Comm_rank(MPI_COMM_WORLD, &rank);
     MPI_Comm_size(MPI_COMM_WORLD, &size);
     try {
-        const bool fftw = compare(rank, size, false);
-        const bool cg = compare(rank, size, true);
-        bool ok = fftw && cg;
+        const bool fftw = compare(rank, size, svmpi::GravityMode::fftw);
+        const bool cg = compare(rank, size, svmpi::GravityMode::cg);
+        const bool mg = compare(rank, size, svmpi::GravityMode::multigrid);
+        bool ok = fftw && cg && mg;
         MPI_Finalize();
         return ok ? 0 : 1;
     } catch (const std::exception& e) {

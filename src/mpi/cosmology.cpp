@@ -1,3 +1,4 @@
+#include "mpi/phase_timer.hpp"
 #include "mpi/cosmology.hpp"
 #include "core/cosmological_step.hpp"
 
@@ -25,8 +26,15 @@ void copy_rows(Grid3D& grid, Field field, float* packed, bool pack) {
 }
 
 DistributedCosmology::DistributedCosmology(Grid3D root_input, svcore::HydroConfig3D config,
-                                           svcore::Cosmology cosmology, double a_start, MPI_Comm comm, bool iterative)
-    : comm_(comm), iterative_(iterative), dx_(config.dx), full_(std::move(root_input)), cosmology_(cosmology),
+                                           svcore::Cosmology cosmology, double a_start, MPI_Comm comm, bool iterative,
+                                           const RestartState* restart)
+    : DistributedCosmology(std::move(root_input), config, cosmology, a_start, comm,
+                           iterative ? GravityMode::cg : GravityMode::fftw, restart) {}
+
+DistributedCosmology::DistributedCosmology(Grid3D root_input, svcore::HydroConfig3D config,
+                                           svcore::Cosmology cosmology, double a_start, MPI_Comm comm,
+                                           GravityMode mode, const RestartState* restart)
+    : comm_(comm), mode_(mode), dx_(config.dx), full_(std::move(root_input)), cosmology_(cosmology),
       volume_(config.dx * config.dx * config.dx), time_(cosmology.t_of_a(a_start)) {
     if (!std::isfinite(time_) || time_ <= 0) throw std::invalid_argument("invalid start epoch");
     int size;
@@ -48,17 +56,26 @@ DistributedCosmology::DistributedCosmology(Grid3D root_input, svcore::HydroConfi
     local_buffer_.resize(counts_[rank_]);
     if (rank_ == 0) {
         packed_.resize(full_.own_count());
-        if (!iterative_) poisson_ = std::make_unique<svcore::Poisson3D>(full_, config.dx);
+        if (mode_ == GravityMode::fftw) poisson_ = std::make_unique<svcore::Poisson3D>(full_, config.dx);
     }
     for (auto f : {Field::Rho, Field::MomX, Field::MomY, Field::MomZ, Field::Energy, Field::Entropy})
         transfer(f, false);
     gas_exchange_ = std::make_unique<GasExchange>(local_, comm_);
     phi_exchange_ = std::make_unique<HaloExchange>(local_, std::vector<Field>{Field::Phi}, comm_);
     hydro_ = std::make_unique<svcore::Hydro3D>(config, gas_exchange_.get());
-    solve(cosmology_.four_pi_g() / a_start);
+    if (restart) {
+        time_ = restart->time;
+        steps_ = restart->steps;
+        convergence_ = restart->convergence;
+        transfer(Field::Phi, false);
+        phi_exchange_->exchange();
+    } else {
+        solve(cosmology_.four_pi_g() / a_start);
+    }
 }
 
 void DistributedCosmology::transfer(Field field, bool gather) {
+    PhaseScope timer(Phase::exchange);
     const int count = counts_[rank_];
     if (gather) {
         copy_rows(local_, field, local_buffer_.data(), true);
@@ -73,16 +90,19 @@ void DistributedCosmology::transfer(Field field, bool gather) {
     }
 }
 
-const Grid3D& DistributedCosmology::gather_density() {
-    transfer(Field::Rho, true);
+const Grid3D& DistributedCosmology::gather_field(Field field) {
+    transfer(field, true);
     return full_;
 }
 
 void DistributedCosmology::solve(double factor) {
-    if (iterative_) {
+    PhaseScope timer(Phase::poisson);
+    if (mode_ == GravityMode::multigrid) {
+        convergence_ = multigrid_poisson(local_, global_nz_, dx_, factor, comm_);
+    } else if (mode_ == GravityMode::cg) {
         convergence_ = iterative_poisson(local_, global_nz_, dx_, factor, comm_);
     } else {
-        gather_density();
+        gather_field(Field::Rho);
         if (rank_ == 0) poisson_->solve(full_, factor);
         transfer(Field::Phi, false);
     }
@@ -90,6 +110,7 @@ void DistributedCosmology::solve(double factor) {
 }
 
 void DistributedCosmology::step_towards(double limit) {
+    PhaseScope timer(Phase::hydro);
     time_ = svcore::cosmological_step(local_, *hydro_, cosmology_, time_, limit,
         [this](double dt) { return global_time_step(dt, comm_); },
         [this](Grid3D&, double factor) { solve(factor); });
@@ -99,6 +120,7 @@ void DistributedCosmology::step_towards(double limit) {
 double DistributedCosmology::mass() const {
     const double partial = local_.sum_own(Field::Rho);
     double total;
+    PhaseScope timer(Phase::exchange);
     check(MPI_Allreduce(&partial, &total, 1, MPI_DOUBLE, MPI_SUM, comm_), "total mass");
     return total * volume_;
 }

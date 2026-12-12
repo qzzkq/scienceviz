@@ -94,7 +94,7 @@ if(SV_ENABLE_MPI)
     target_link_libraries(svmpi PUBLIC svcore MPI::MPI_CXX)
 
     if(SCIENCEVIZ_BUILD_SIM3D)
-        add_library(svmpi_cosmo src/mpi/cosmology.cpp src/mpi/iterative_poisson.cpp)
+        add_library(svmpi_cosmo src/mpi/cosmology.cpp src/mpi/iterative_poisson.cpp src/mpi/multigrid.cpp)
         target_link_libraries(svmpi_cosmo PUBLIC svmpi svcosmo)
         add_executable(svmpi_cosmo_tests tests/test_mpi_cosmology.cpp)
         target_link_libraries(svmpi_cosmo_tests PRIVATE svmpi_cosmo)
@@ -153,6 +153,13 @@ endif()
 
 find_package(Python3 COMPONENTS Interpreter QUIET)
 if(Python3_Interpreter_FOUND)
+    if(TARGET scienceviz_mpi_sim3d)
+        add_test(NAME mpi_restart_3 COMMAND ${Python3_EXECUTABLE}
+            ${CMAKE_SOURCE_DIR}/tests/test_mpi_restart.py
+            ${MPIEXEC_EXECUTABLE} ${MPIEXEC_NUMPROC_FLAG} 3 ${MPIEXEC_PREFLAGS}
+            $<TARGET_FILE:scienceviz_mpi_sim3d> ${MPIEXEC_POSTFLAGS})
+        set_tests_properties(mpi_restart_3 PROPERTIES PROCESSORS 3 TIMEOUT 90)
+    endif()
     execute_process(COMMAND ${Python3_EXECUTABLE} -c "import numpy"
         RESULT_VARIABLE NUMPY_RESULT OUTPUT_QUIET ERROR_QUIET)
     if(NUMPY_RESULT EQUAL 0)

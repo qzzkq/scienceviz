@@ -1,3 +1,4 @@
+#include "mpi/phase_timer.hpp"
 #include "mpi/halo.hpp"
 
 #include <algorithm>
@@ -67,6 +68,7 @@ HaloExchange::~HaloExchange() {
 }
 
 void HaloExchange::exchange() {
+    PhaseScope timer(Phase::exchange);
     for (auto field : fields_) {
         grid_.fill_halo_periodic_xy(field);
         check(MPI_Sendrecv(grid_.z_send_hi(field), count_, MPI_FLOAT, upper_, 0,
@@ -79,6 +81,7 @@ void HaloExchange::exchange() {
 }
 
 double global_time_step(double local_dt, MPI_Comm comm) {
+    PhaseScope timer(Phase::exchange);
     int invalid = !std::isfinite(local_dt) || local_dt <= 0.0;
     int any_invalid = 0;
     check(MPI_Allreduce(&invalid, &any_invalid, 1, MPI_INT, MPI_MAX, comm), "dt validation");

@@ -1,3 +1,4 @@
+#include "mpi/phase_timer.hpp"
 #include "mpi/gas_exchange.hpp"
 
 #include <limits>
@@ -29,6 +30,7 @@ GasExchange::~GasExchange() {
 }
 
 void GasExchange::exchange(State* owned, std::size_t plane, int nz, int depth) const {
+    PhaseScope timer(Phase::exchange);
     static_assert(sizeof(State) == 6 * sizeof(double));
     const auto cells = plane * depth;
     const int count = static_cast<int>(cells * State{}.size());
@@ -40,6 +42,7 @@ void GasExchange::exchange(State* owned, std::size_t plane, int nz, int depth) c
 }
 
 void GasExchange::refresh_gas_halo(svcore::Grid3D& grid) const {
+    PhaseScope timer(Phase::exchange);
     if (&grid != &grid_) throw std::invalid_argument("gas exchange bound to a different grid");
     fields_.exchange();
 }

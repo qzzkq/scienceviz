@@ -4,11 +4,13 @@
 #include "core/sim3d.hpp"
 #ifdef SCIENCEVIZ_MPI_SIM3D
 #include "mpi/cosmology.hpp"
+#include "mpi/phase_timer.hpp"
 #endif
 #include "grid_volume.hpp"
 #include "volume.hpp"
 
 #include <array>
+#include <limits>
 #include <cmath>
 #include <filesystem>
 #include <fstream>
@@ -35,12 +37,13 @@ double number(const char* text) {
     return value;
 }
 
-Grid3D load_initial(const fs::path& directory) {
-    constexpr std::array<Field, 6> fields{
-        Field::Rho, Field::MomX, Field::MomY, Field::MomZ, Field::Energy, Field::Entropy,
+Grid3D load_initial(const fs::path& directory, bool checkpoint = false) {
+    constexpr std::array<Field, 7> fields{
+        Field::Rho, Field::MomX, Field::MomY, Field::MomZ, Field::Energy, Field::Entropy, Field::Phi,
     };
     Grid3D grid;
     for (Field field : fields) {
+        if (field == Field::Phi && !checkpoint) continue;
         const auto path = directory / (std::string(svcore::field_name(field)) + ".f32");
         Volume volume;
         std::string error;
@@ -62,6 +65,61 @@ Grid3D load_initial(const fs::path& directory) {
     }
     return grid;
 }
+
+#ifdef SCIENCEVIZ_MPI_SIM3D
+using svmpi::GravityMode;
+struct Checkpoint {
+    int n = 0;
+    double length = 0, omega_m = 0, mass0 = 0;
+    int mode = 0;
+    svmpi::RestartState state{};
+};
+
+Checkpoint read_checkpoint(const fs::path& directory) {
+    std::ifstream input(directory / "state");
+    std::string version;
+    Checkpoint cp;
+    auto& s = cp.state;
+    if (!(input >> version >> cp.n >> cp.length >> cp.omega_m >> cp.mode >> cp.mass0
+          >> s.time >> s.steps >> s.convergence.iterations >> s.convergence.relative_residual)
+        || version != "SVZ_MPI_CHECKPOINT_1" || cp.n <= 0 || !std::isfinite(cp.mass0) || cp.mass0 <= 0
+        || !std::isfinite(s.time) || s.time <= 0 || !std::isfinite(s.convergence.relative_residual)
+        || s.convergence.relative_residual < 0 || s.convergence.iterations < 0)
+        throw std::runtime_error("invalid MPI checkpoint metadata");
+    return cp;
+}
+
+void save_checkpoint(svmpi::DistributedCosmology& sim, const fs::path& output,
+                     int rank, double length, double omega_m, GravityMode mode, double mass0) {
+    const auto path = output / ("checkpoint-" + std::to_string(sim.steps()));
+    const fs::path temp = path.string() + ".partial";
+    if (rank == 0 && !fs::create_directory(temp)) throw std::runtime_error("checkpoint path exists");
+    for (int k = 0; k < svcore::kFieldCount; ++k) {
+        const auto field = static_cast<Field>(k);
+        const auto& grid = sim.gather_field(field);
+        if (rank != 0) continue;
+        Volume cube(grid.nx());
+        for (int z = 0; z < grid.nz(); ++z)
+            for (int y = 0; y < grid.ny(); ++y)
+                for (int x = 0; x < grid.nx(); ++x)
+                    cube.set(x, y, z, grid.at(field, x, y, z));
+        const auto file = temp / (std::string(svcore::field_name(field)) + ".f32");
+        std::string error;
+        if (!Volume::save_f32(cube, file.string(), error)) throw std::runtime_error(error);
+    }
+    if (rank == 0) {
+        std::ofstream meta(temp / "state");
+        const auto cg = sim.convergence();
+        meta << std::setprecision(std::numeric_limits<double>::max_digits10)
+             << "SVZ_MPI_CHECKPOINT_1 " << sim.local_grid().nx() << ' ' << length << ' ' << omega_m
+             << ' ' << static_cast<int>(mode) << ' ' << mass0 << ' ' << sim.time() << ' ' << sim.steps()
+             << ' ' << cg.iterations << ' ' << cg.relative_residual << '\n';
+        meta.close();
+        if (!meta) throw std::runtime_error("failed to write checkpoint metadata");
+        fs::rename(temp, path);
+    }
+}
+#endif
 
 std::string save_snapshot(const Grid3D& grid, const fs::path& directory, int index) {
     std::ostringstream name;
@@ -85,13 +143,22 @@ void log_mass(std::ostream& log, const Simulation& sim, double initial_mass, dou
 
 int run(int argc, char** argv, int rank) {
 #ifdef SCIENCEVIZ_MPI_SIM3D
-    bool iterative = false;
+    GravityMode mode = GravityMode::fftw;
+    bool profile = false, checkpoint = false, restart = false;
 #ifdef SV_MPI_HDF5
     bool hdf = false;
 #endif
     while (argc > 1) {
         const std::string flag(argv[argc-1]);
-        if (flag == "--cg") iterative = true;
+        if (flag == "--checkpoint") checkpoint = true;
+        else if (flag == "--restart") restart = true;
+        else if (flag == "--timings") profile = true;
+        else if (flag == "--cg" || flag == "--multigrid") {
+            const auto selected = flag == "--cg" ? GravityMode::cg : GravityMode::multigrid;
+            if (mode != GravityMode::fftw && mode != selected)
+                throw std::invalid_argument("select one gravity solver");
+            mode = selected;
+        }
 #ifdef SV_MPI_HDF5
         else if (flag == "--hdf5") hdf = true;
 #endif
@@ -105,10 +172,21 @@ int run(int argc, char** argv, int rank) {
     }
     const fs::path output(argv[2]);
     const double length = number(argv[3]);
-    const svcore::Cosmology cosmology(number(argv[4]));
+    const double omega_m = number(argv[4]);
+    const svcore::Cosmology cosmology(omega_m);
     const double a_start = number(argv[5]);
     std::vector<double> times;
     double previous_time = cosmology.t_of_a(a_start);
+#ifdef SCIENCEVIZ_MPI_SIM3D
+    Checkpoint cp;
+    if (restart) {
+        cp = read_checkpoint(argv[1]);
+        if (length != cp.length || omega_m != cp.omega_m || static_cast<int>(mode) != cp.mode ||
+            std::abs(previous_time - cp.state.time) > 1e-13 * cp.state.time)
+            throw std::invalid_argument("checkpoint epoch, box, cosmology or gravity mode mismatch");
+        previous_time = cp.state.time;
+    }
+#endif
     for (int i = 6; i < argc; ++i) {
         const double time = cosmology.t_of_a(number(argv[i]));
         if (!std::isfinite(time) || time <= previous_time)
@@ -118,14 +196,22 @@ int run(int argc, char** argv, int rank) {
     }
 
     Grid3D grid;
-    if (rank == 0) grid = load_initial(argv[1]);
+#ifdef SCIENCEVIZ_MPI_SIM3D
+    if (rank == 0) {
+        grid = load_initial(argv[1], restart);
+        if (restart && grid.nx() != cp.n) throw std::runtime_error("checkpoint dimensions mismatch");
+    }
+#else
+    grid = load_initial(argv[1]);
+#endif
     int n = grid.nx();
     svcore::HydroConfig3D config;
 #ifdef SCIENCEVIZ_MPI_SIM3D
     svmpi::check(MPI_Bcast(&n, 1, MPI_INT, 0, MPI_COMM_WORLD), "input size");
     config.dx = length / n;
-    svmpi::DistributedCosmology sim(std::move(grid), config, cosmology, a_start, MPI_COMM_WORLD, iterative);
-    auto snapshot_grid = [&]() -> const Grid3D& { return sim.gather_density(); };
+    svmpi::DistributedCosmology sim(std::move(grid), config, cosmology, a_start, MPI_COMM_WORLD, mode,
+                                     restart ? &cp.state : nullptr);
+    auto snapshot_grid = [&]() -> const Grid3D& { return sim.gather_field(Field::Rho); };
 #else
     config.dx = length / n;
     svcore::Sim3D sim(std::move(grid), config, cosmology, a_start);
@@ -140,22 +226,39 @@ int run(int argc, char** argv, int rank) {
     }
 #ifdef SCIENCEVIZ_MPI_SIM3D
     std::ofstream convergence;
-    if (rank == 0 && iterative) {
+    if (rank == 0 && mode != GravityMode::fftw) {
         convergence.open(output / "poisson.csv");
         convergence << std::setprecision(17) << "step,iterations,relative_residual\n";
     }
 #endif
+#ifdef SCIENCEVIZ_MPI_SIM3D
+    svmpi::PhaseTimes times_by_phase;
+    int ranks = 1;
+    if (profile) {
+        MPI_Comm_size(MPI_COMM_WORLD, &ranks);
+        MPI_Barrier(MPI_COMM_WORLD);
+        times_by_phase.since = MPI_Wtime();
+        svmpi::active_times = &times_by_phase;
+    }
+#endif
+#ifdef SCIENCEVIZ_MPI_SIM3D
+    const double mass0 = restart ? cp.mass0 : sim.mass();
+#else
     const double mass0 = sim.mass();
+#endif
     int snapshot = 0;
     auto record = [&](bool save) {
 #ifdef SCIENCEVIZ_MPI_SIM3D
-        if (rank == 0 && iterative) {
+        if (rank == 0 && mode != GravityMode::fftw) {
             const auto stats = sim.convergence();
             convergence << sim.steps() << ',' << stats.iterations << ',' << stats.relative_residual << '\n';
             if (!convergence) throw std::runtime_error("failed to write Poisson diagnostics");
         }
 #endif
         const double mass = sim.mass();
+#ifdef SCIENCEVIZ_MPI_SIM3D
+        svmpi::PhaseScope output_phase(svmpi::Phase::output);
+#endif
         std::string name;
 #ifdef SV_MPI_HDF5
         if (save && hdf) {
@@ -182,12 +285,42 @@ int run(int argc, char** argv, int rank) {
             if (sim.time() < time) record(false);
         }
         const double mass = record(true);
+#ifdef SCIENCEVIZ_MPI_SIM3D
+        if (checkpoint) save_checkpoint(sim, output, rank, length, omega_m, mode, mass0);
+#endif
         if (rank != 0) continue;
         log.flush();
         if (!log) throw std::runtime_error("не удалось записать лог массы");
         std::cout << "a=" << sim.scale_factor() << " steps=" << sim.steps()
                   << " mass=" << std::setprecision(12) << mass << std::endl;
     }
+#ifdef SCIENCEVIZ_MPI_SIM3D
+    if (profile) {
+        if (rank == 0) log.flush();
+        times_by_phase.enter(svmpi::Phase::driver);
+        svmpi::active_times = nullptr;
+        const auto& local = times_by_phase.seconds;
+        std::vector<double> all(rank == 0 ? ranks * local.size() : 0);
+        svmpi::check(MPI_Gather(local.data(), local.size(), MPI_DOUBLE, all.data(), local.size(),
+                                MPI_DOUBLE, 0, MPI_COMM_WORLD), "phase timings");
+        if (rank == 0) {
+            std::ofstream file(output / "timings.csv");
+            file << std::setprecision(12) << "processes,rank,phase,elapsed_ms\n";
+            constexpr std::array names{"driver", "hydro", "poisson", "exchange", "output"};
+            for (int r = 0; r < ranks; ++r) {
+                double total = 0;
+                for (std::size_t i = 0; i < names.size(); ++i) {
+                    const double ms = 1000 * all[r * names.size() + i];
+                    file << ranks << ',' << r << ',' << names[i] << ',' << ms << '\n';
+                    total += ms;
+                }
+                file << ranks << ',' << r << ",total," << total << '\n';
+            }
+            file.close();
+            if (!file) throw std::runtime_error("failed to write phase timings");
+        }
+    }
+#endif
     return 0;
 }
 

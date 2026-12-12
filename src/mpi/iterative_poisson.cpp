@@ -1,3 +1,4 @@
+#include "mpi/phase_timer.hpp"
 #include "mpi/iterative_poisson.hpp"
 #include "mpi/halo.hpp"
 
@@ -20,6 +21,7 @@ PoissonConvergence iterative_poisson(svcore::Grid3D& grid, int global_nz, double
     check(MPI_Comm_size(comm, &size), "CG size");
     const int lower = (rank + size - 1) % size, upper = (rank + 1) % size;
     auto sum = [&](double partial) {
+        PhaseScope reduction(Phase::exchange);
         double total;
         check(MPI_Allreduce(&partial, &total, 1, MPI_DOUBLE, MPI_SUM, comm), "CG reduction");
         return total;
@@ -43,10 +45,13 @@ PoissonConvergence iterative_poisson(svcore::Grid3D& grid, int global_nz, double
     const int limit = 12 * std::max({nx, ny, global_nz});
     while (current > tolerance*tolerance*initial) {
         if (iter == limit) throw std::runtime_error("periodic CG did not converge");
-        check(MPI_Sendrecv(direction, plane, MPI_DOUBLE, lower, 0, direction + count, plane,
-                           MPI_DOUBLE, upper, 0, comm, MPI_STATUS_IGNORE), "CG upper halo");
-        check(MPI_Sendrecv(direction + count - plane, plane, MPI_DOUBLE, upper, 1, padded.data(),
-                           plane, MPI_DOUBLE, lower, 1, comm, MPI_STATUS_IGNORE), "CG lower halo");
+        {
+            PhaseScope halos(Phase::exchange);
+            check(MPI_Sendrecv(direction, plane, MPI_DOUBLE, lower, 0, direction + count, plane,
+                               MPI_DOUBLE, upper, 0, comm, MPI_STATUS_IGNORE), "CG upper halo");
+            check(MPI_Sendrecv(direction + count - plane, plane, MPI_DOUBLE, upper, 1, padded.data(),
+                               plane, MPI_DOUBLE, lower, 1, comm, MPI_STATUS_IGNORE), "CG lower halo");
+        }
         i = 0;
         for (int z = 0; z < nz; ++z)
             for (int y = 0; y < ny; ++y)
