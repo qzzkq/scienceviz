@@ -5,6 +5,7 @@
 import numpy as np
 
 from cosmology import Cosmology, internal_energy, temperature
+from checks import mass_drift
 from hydro1d import Gas, Sim1D
 from hydro3d import Gas3D, Sim3D
 from ics import LinearPower, initial_conditions, measure_power
@@ -86,6 +87,23 @@ def test_dark_matter_sheets_follow_zeldovich():
     assert np.abs(x - pancake.x_of_q(q, A_PRE)).max() < 1e-4
 
 
+def test_periodic_gravity_reference():
+    from gravity_reference import periodic_mode
+
+    n, length, a = 16, 25.0, 0.1
+    c = Cosmology()
+    rho, phi, acceleration = periodic_mode(n, length, a, c)
+    dx = length / n
+    lap = sum(np.roll(phi, 1, axis) + np.roll(phi, -1, axis) - 2 * phi
+              for axis in range(3)) / dx**2
+    np.testing.assert_allclose(lap, c.four_pi_g * (rho - rho.mean()) / a, atol=1e-13, rtol=0)
+    gas = Gas("dust")
+    U = Gas3D(gas).conserved(rho, np.zeros_like(acceleration), np.zeros_like(rho), a)
+    sim = Sim3D(gas, U, dx, c, c.t_of_a(a))
+    np.testing.assert_allclose(-sim.grad_phi(rho, a) / a, acceleration, atol=1e-12, rtol=0)
+    np.testing.assert_array_equal(sim.grad_phi(np.ones_like(rho), a), 0)
+
+
 def test_initial_conditions_have_requested_spectrum():
     c = Cosmology()
     power = LinearPower(c)
@@ -98,6 +116,85 @@ def test_initial_conditions_have_requested_spectrum():
     # одно зерно — одно поле
     rho2, _ = initial_conditions(64, 256.0, c, 0.02, seed=1)
     assert np.array_equal(rho, rho2)
+
+
+def test_force_snapshot_order_and_sign():
+    from verify_physics import check_force
+
+    n = 4
+    expected = np.arange(3 * n**3, dtype=float).reshape(3, n, n, n)
+    ref = {"n": n, "acceleration_mode": expected}
+    external = expected.transpose(0, 3, 2, 1)
+    uniform = np.zeros_like(expected)
+    assert check_force(ref, external, uniform, "zyx", 0)
+    assert not check_force(ref, external, uniform, "xyz", 0)
+    assert not check_force(ref, -external, uniform, "zyx", 0)
+    uniform[0, 0, 0, 0] = 1
+    assert not check_force(ref, external, uniform, "zyx", 0)
+
+
+def test_growth_snapshot_epochs_and_linear_normalization():
+    from verify_physics import growth_rows
+
+    a0, a = 0.02, 0.1
+    c = Cosmology()
+    rng = np.random.default_rng(42)
+    delta = rng.normal(0, 1e-4, size=(32, 32, 32))
+    delta -= delta.mean()
+    rho = 1 + delta * (c.growth(a) / c.growth(a0))
+    archive = dict(delta_init=delta, length=64.0, a_init=a0, omega_m=c.omega_m, a_out=[a])
+    archive["dust_a0.100"] = rho
+    row, = growth_rows(archive, "dust", None, None)
+    assert row[3] == 18 and row[4] < 1e-14 and abs(row[5] - 1) < 1e-12
+    archive["a_out"] = [a, a]
+    with np.testing.assert_raises(ValueError):
+        list(growth_rows(archive, "dust", None, None))
+
+
+def test_float32_snapshot_mass_drift():
+    rho = np.ones((4, 4, 4), dtype=np.float32)
+    rho[0, 0, 0] += 2.0**-23
+    assert mass_drift(rho) == 2.0**-29
+
+
+def test_initial_modes_on_odd_and_even_grids():
+    from ics import gaussian_field
+
+    for n in (7, 8):
+        # При P = dx³ = 1 генератор сохраняет все допустимые моды белого шума.
+        actual = gaussian_field(n, n, lambda k, a: np.ones_like(k), 1.0, seed=42)
+        expected = np.fft.rfftn(np.random.default_rng(42).standard_normal((n, n, n)))
+        expected[0, 0, 0] = 0
+        if n == 8:
+            expected[4, :, :] = expected[:, 4, :] = expected[:, :, 4] = 0
+        np.testing.assert_array_equal(actual, expected)
+
+
+def test_odd_grid_modes_survive_particle_interpolation():
+    from pm3d import pad_modes
+
+    # Волна с максимальной частотой по x и y на сетке 7³.
+    def wave(n):
+        phase = np.arange(n) * (6 * np.pi / n)
+        return np.broadcast_to(np.cos(phase[:, None, None] + phase[None, :, None]), (n, n, n))
+
+    finer = pad_modes(np.fft.rfftn(wave(7)), 7, 14)
+    np.testing.assert_allclose(np.fft.irfftn(finer), wave(14), atol=1e-14)
+
+
+def test_gaussian_power_uncertainty():
+    from ics import power_statistics
+
+    # При L = 2π в первом слое 6 мод с k² = 1 и 12 мод с k² = 2.
+    _, _, expected, count, sigma = power_statistics(
+        np.zeros((5, 5, 5)), 2 * np.pi, lambda k, a: k**2)
+    assert count[0] == 18
+    np.testing.assert_allclose(expected[0], 30 / 18)
+    np.testing.assert_allclose(sigma[0], np.sqrt(2 * 54) / 18)
+    # На сетке 2³ каждая ненулевая мода лежит на плоскости Найквиста.
+    _, _, expected, _, sigma = power_statistics(
+        np.zeros((2, 2, 2)), 2 * np.pi, lambda k, a: k**2)
+    assert expected[0] == sigma[0] == 0
 
 
 def test_3d_reproduces_1d_along_every_axis():

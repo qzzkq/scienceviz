@@ -128,6 +128,12 @@ def wavevectors(n, length):
     return k[:, None, None], k[None, :, None], kz[None, None, :]
 
 
+def _zero_nyquist_planes(modes, n):
+    if n % 2 == 0:
+        nyq = n // 2
+        modes[nyq, :, :] = modes[:, nyq, :] = modes[:, :, nyq] = 0
+
+
 def gaussian_field(n, length, power, a, seed):
     """Фурье-образ (rfftn) поля δ на сетке n³ со спектром power(k, a).
 
@@ -141,8 +147,7 @@ def gaussian_field(n, length, power, a, seed):
     kk = np.sqrt(kx**2 + ky**2 + kz**2)
     delta_k = np.fft.rfftn(noise) * np.sqrt(power(kk, a) / dx**3)
     delta_k[0, 0, 0] = 0.0
-    nyq = n // 2
-    delta_k[nyq, :, :] = delta_k[:, nyq, :] = delta_k[:, :, nyq] = 0.0
+    _zero_nyquist_planes(delta_k, n)
     return delta_k
 
 
@@ -168,6 +173,12 @@ def measure_power(delta, length, power=None, a=1.0):
 
     Возвращает k, измеренный P, ожидаемый P (усреднённый по тем же модам), число мод.
     """
+    k, measured, expected, count, _ = power_statistics(delta, length, power, a)
+    return k, measured, expected, count
+
+
+def power_statistics(delta, length, power=None, a=1.0):
+    """Как measure_power, плюс стандартное отклонение P для гауссова поля с заданным спектром."""
     n = delta.shape[0]
     dx = length / n
     p_modes = np.abs(np.fft.fftn(delta)) ** 2 * dx**3 / n**3
@@ -180,13 +191,17 @@ def measure_power(delta, length, power=None, a=1.0):
     count = np.bincount(bins[keep], minlength=nb + 1)[1:]
     k_mean = np.bincount(bins[keep], kk.ravel()[keep], nb + 1)[1:] / count
     p_mean = np.bincount(bins[keep], p_modes.ravel()[keep], nb + 1)[1:] / count
-    p_expected = None
+    p_expected = sigma = None
     if power is not None:
-        # моды Найквиста в поле обнулены, в ожидании тоже
-        on_grid = (np.abs(k1) < np.pi / dx * (1 - 1e-9)).astype(float)
-        mask = (on_grid[:, None, None] * on_grid[None, :, None] * on_grid[None, None, :]).ravel()
-        p_expected = np.bincount(bins[keep], (power(kk.ravel(), a) * mask)[keep], nb + 1)[1:] / count
-    return k_mean, p_mean, p_expected, count
+        theory = np.empty_like(kk)
+        theory.ravel()[:] = power(kk.ravel(), a)
+        _zero_nyquist_planes(theory, n)
+        weights = theory.ravel()[keep]
+        p_expected = np.bincount(bins[keep], weights, nb + 1)[1:] / count
+        # Полный БПФ считает обе моды каждой сопряжённой пары.
+        sum_squares = np.bincount(bins[keep], weights**2, nb + 1)[1:]
+        sigma = np.sqrt(2 * sum_squares) / count
+    return k_mean, p_mean, p_expected, count, sigma
 
 
 def main():
@@ -203,12 +218,14 @@ def main():
           f"min ρ = {rho.min():.3f}, v_rms = {np.sqrt(np.mean(sum(v**2 for v in vel))) * 100:.1f} км/с, "
           f"смещение_rms = {disp:.3f} Мпк/h = {disp / (length / n):.2f} ячейки")
 
-    k, p, p_exp, count = measure_power(delta, length, power, a_init)
+    k, p, p_exp, count, sigma = power_statistics(delta, length, power, a_init)
     good = count >= 100
     ratio = p[good] / p_exp[good]
-    # моды k и −k одного поля не независимы, поэтому независимых мод в слое count / 2
+    # Ожидание квадрата разброса между независимыми слоями (ratio.std с ddof=0).
+    relative_variance = (sigma[good] / p_exp[good])**2
+    rms_scatter = np.sqrt((1 - 1 / ratio.size) * relative_variance.mean())
     print(f"измеренный P / ожидаемый по слоям с ≥ 100 модами: среднее {ratio.mean():.3f}, "
-          f"разброс {ratio.std():.3f} (космическая дисперсия ~ {np.mean(np.sqrt(4 / count[good])):.3f})")
+          f"разброс {ratio.std():.3f} (ожидаемый среднеквадратичный разброс {rms_scatter:.3f})")
 
     # дивергенция скорости должна быть −a·H·f·δ
     kx, ky, kz = wavevectors(n, length)
@@ -217,18 +234,18 @@ def main():
     target = -a_init * cosmo.hubble(a_init) * cosmo.growth_rate(a_init) * delta
     print(f"|∇·v + aHfδ| / |aHfδ| = {np.abs(div - target).max() / np.abs(target).max():.1e}")
 
-    plot(power, k, p, p_exp, count, delta, length, a_init)
+    plot(power, k, p, p_exp, sigma, delta, length, a_init)
 
 
-def plot(power, k, p, p_exp, count, delta, length, a_init):
+def plot(power, k, p, p_exp, sigma, delta, length, a_init):
     fig, axes = plt.subplots(1, 2, figsize=(11, 4.2))
     kk = np.logspace(-3, 1, 400)
     growth = power(1.0, 1.0) / power(1.0, a_init)  # пересчёт к z = 0
     axes[0].loglog(kk, power(kk), "k-", lw=1, label="линейный ΛCDM, Эйзенштейн–Ху")
     axes[0].loglog(k, p * growth, "o", ms=3, mfc="none", label="измерен по полю (пересчитан к z = 0)")
-    err = p_exp * growth * np.sqrt(4 / count)
+    err = growth * sigma
     axes[0].fill_between(k, p_exp * growth - err, p_exp * growth + err, color="C1", alpha=0.3,
-                         label="ожидание ± космическая дисперсия")
+                         label="ожидание ± 1σ")
     n = delta.shape[0]
     for kv, name in ((2 * np.pi / length, "k короба"), (np.pi * n / length, "k Найквиста")):
         axes[0].axvline(kv, color="0.6", ls=":", lw=1)

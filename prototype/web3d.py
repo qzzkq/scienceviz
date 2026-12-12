@@ -16,7 +16,7 @@ import matplotlib.pyplot as plt
 import numpy as np
 import scipy.fft as fft
 
-from checks import cross_correlation, growth_ratio, mass_fraction_above
+from checks import cross_correlation, growth_ratio, mass_drift, mass_fraction_above
 from cosmology import Cosmology, internal_energy, temperature
 from hydro1d import Gas
 from hydro3d import ENT, Gas3D, Sim3D
@@ -135,9 +135,11 @@ def plot(n):
     names = ("dm",) + KINDS
     print("\n".join(d["log"]))
 
-    print("\nсохранение массы газа, |⟨ρ⟩ − 1| при z = 9, 3, 1, 0:")
+    print("\nсохранение массы газа, |⟨ρ⟩ − 1| при z = 9, 3, 1, 0 (решатель и сохранённые снимки):")
     for kind in KINDS:
-        print(f"  {kind:>11}: " + " ".join(f"{x:.0e}" for x in d[f"{kind}_mass_drift"]))
+        print(f"  {kind:>11}, решатель: " + " ".join(f"{x:.0e}" for x in d[f"{kind}_mass_drift"]))
+        drift = [mass_drift(d[key(kind, a)]) for a in d["a_out"]]
+        print(f"  {kind:>11}, снимки:   " + " ".join(f"{x:.2e}" for x in drift))
 
     lin = linear_growth(d, length, cosmo)
     n_lin = d["lin_delta_init"].shape[0]

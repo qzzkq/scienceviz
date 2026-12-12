@@ -125,6 +125,44 @@ void test_dt() {
         check(rejected, "invalid dt rejected on every rank");
     }
 }
+
+// Потенциал задан аналитически. Проверяем центральную разность через границы
+// MPI-блоков и периодический стык; решение уравнения Пуассона сюда не входит.
+void test_gravity_at_slab_boundaries() {
+    constexpr int n = 32;
+    constexpr double dx = 2.0, a = 0.1;
+    const double kz = 6 * std::acos(-1.0) / (n * dx);
+    const auto slab = svmpi::split_z(n, ranks, rank, 1);
+    const auto phi = svcore::Field::Phi;
+    svcore::Grid3D grid(n, n, slab.nz, 1);
+    grid.fill_all(std::numeric_limits<float>::quiet_NaN());
+    for (int z = 0; z < slab.nz; ++z) {
+        const float value = static_cast<float>(std::sin(kz * (slab.z0 + z + 0.5) * dx));
+        for (int y = 0; y < n; ++y)
+            for (int x = 0; x < n; ++x) grid.at(phi, x, y, z) = value;
+    }
+    svmpi::HaloExchange exchange(grid, {phi});
+    exchange.exchange();
+    double local_error = 0;
+    for (int z : {0, slab.nz - 1}) {
+        const double expected = -std::cos(kz * (slab.z0 + z + 0.5) * dx) * std::sin(kz * dx) / (a * dx);
+        for (int y = 0; y < n; ++y) {
+            for (int x = 0; x < n; ++x) {
+                const double high = grid.at(phi, x, y, z + 1);
+                const double low = grid.at(phi, x, y, z - 1);
+                const double error = std::abs(-(high - low) / (2 * a * dx) - expected);
+                local_error = std::isfinite(error) ? std::max(local_error, error)
+                                                   : std::numeric_limits<double>::infinity();
+            }
+        }
+    }
+    double max_error = 0;
+    MPI_Allreduce(&local_error, &max_error, 1, MPI_DOUBLE, MPI_MAX, MPI_COMM_WORLD);
+    // Потенциал амплитуды 1 хранится в Grid3D как float.
+    const double tolerance = std::numeric_limits<float>::epsilon() / (a * dx);
+    check(max_error <= tolerance, "gravitational acceleration across z slab boundaries");
+    if (rank == 0) std::cout << "max gravity boundary error=" << max_error << '\n';
+}
 }  // namespace
 
 int main(int argc, char** argv) {
@@ -139,6 +177,7 @@ int main(int argc, char** argv) {
         }
         test_subset_and_validation();
         test_dt();
+        test_gravity_at_slab_boundaries();
     } catch (const std::exception& e) {
         std::cerr << "rank " << rank << ": " << e.what() << '\n';
         MPI_Abort(MPI_COMM_WORLD, 1);

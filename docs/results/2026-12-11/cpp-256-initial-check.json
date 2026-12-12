@@ -1,0 +1,91 @@
+{
+  "size": 256,
+  "length": 256.0,
+  "a": 0.02,
+  "seed": 42,
+  "dx": 1.0,
+  "rms_displacement_cells": 0.27509512871716396,
+  "density_min": 0.5306380987167358,
+  "density_max": 1.4620623588562012,
+  "delta_rms": 0.08403927224655652,
+  "low_k_shells": [
+    {
+      "shell": 1,
+      "modes": 18,
+      "power_over_EH": 2.043658693100905,
+      "relative_divergence_rms": 4.819282147640177e-09
+    },
+    {
+      "shell": 2,
+      "modes": 62,
+      "power_over_EH": 0.795883775735364,
+      "relative_divergence_rms": 9.76350297770317e-09
+    },
+    {
+      "shell": 3,
+      "modes": 98,
+      "power_over_EH": 0.9764793995212965,
+      "relative_divergence_rms": 1.1575016604113498e-08
+    },
+    {
+      "shell": 4,
+      "modes": 210,
+      "power_over_EH": 0.9626531583939824,
+      "relative_divergence_rms": 1.3129933272023113e-08
+    },
+    {
+      "shell": 5,
+      "modes": 350,
+      "power_over_EH": 0.9310012995926811,
+      "relative_divergence_rms": 1.5869936655186707e-08
+    },
+    {
+      "shell": 6,
+      "modes": 450,
+      "power_over_EH": 1.0054622127908215,
+      "relative_divergence_rms": 2.0002288304648593e-08
+    },
+    {
+      "shell": 7,
+      "modes": 602,
+      "power_over_EH": 1.02088812179493,
+      "relative_divergence_rms": 2.1769197217736137e-08
+    },
+    {
+      "shell": 8,
+      "modes": 762,
+      "power_over_EH": 1.0088791594657258,
+      "relative_divergence_rms": 2.312407984565891e-08
+    },
+    {
+      "shell": 9,
+      "modes": 1142,
+      "power_over_EH": 1.059972070793021,
+      "relative_divergence_rms": 2.5148423502333356e-08
+    },
+    {
+      "shell": 10,
+      "modes": 1250,
+      "power_over_EH": 1.0214975056194049,
+      "relative_divergence_rms": 2.889039528664571e-08
+    },
+    {
+      "shell": 11,
+      "modes": 1458,
+      "power_over_EH": 1.0005217739467518,
+      "relative_divergence_rms": 3.1816343323804435e-08
+    },
+    {
+      "shell": 12,
+      "modes": 1814,
+      "power_over_EH": 0.9843037453156604,
+      "relative_divergence_rms": 3.521341341453124e-08
+    },
+    {
+      "shell": 13,
+      "modes": 516,
+      "power_over_EH": 1.0894856097841177,
+      "relative_divergence_rms": 3.4596592524730046e-08
+    }
+  ]
+}
