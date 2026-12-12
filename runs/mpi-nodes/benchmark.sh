@@ -1,0 +1,56 @@
+#!/usr/bin/env bash
+# MPICH/Hydra. Run from repo root. Hostfile: one host:1 per line, shared paths.
+set -euo pipefail
+build=$(realpath "${1:?build directory}")
+output=${2:?new output directory}
+placement=${3:?three-node hostfile or --local}
+launcher=${MPIEXEC:-mpiexec}
+initial=$(realpath runs/qzz29-32/initial)
+declare -a launch=("$launcher")
+required=3
+if [[ $placement == --local ]]; then
+    required=1
+else
+    launch+=(-f "$(realpath "$placement")")
+fi
+mkdir "$output"
+output=$(realpath "$output")
+export OMP_NUM_THREADS=1
+"${launch[@]}" -n 3 "$build/mpi_hello" --min-hosts "$required" > "$output/placement.log"
+"${launch[@]}" -n 2 "$build/mpi_hello" --min-hosts "$((required < 2 ? 1 : 2))" > "$output/pair.log"
+"${launch[@]}" -n 2 "$build/mpi_pingpong" > "$output/network.csv"
+git rev-parse HEAD > "$output/revision"
+"$launcher" --version > "$output/mpi-version"
+modes=(fftw cg multigrid)
+for rep in 0 1 2; do
+    for offset in 0 1 2; do
+        mode=${modes[(rep+offset)%3]}
+        flags=()
+        case $mode in cg) flags+=(--cg);; multigrid) flags+=(--multigrid);; esac
+        run="$output/$mode-$rep"
+        /usr/bin/time -f %e -o "$run.seconds" "${launch[@]}" -n 3 \
+            "$build/scienceviz_mpi_sim3d" "$initial" "$run" 25 0.3175 0.02 0.025 0.03 \
+            --timings "${flags[@]}" > "$run.log"
+    done
+done
+python3 - "$output" <<'PY'
+import csv
+from pathlib import Path
+from statistics import median
+import sys
+root = Path(sys.argv[1])
+with (root/'summary.csv').open('w') as stream:
+    writer = csv.writer(stream)
+    writer.writerow(['solver','median_wall_s','max_relative_mass_drift','steps'])
+    for solver in ('fftw','cg','multigrid'):
+        times, drift = [], 0.0
+        for rep in range(3):
+            run = root / f'{solver}-{rep}'
+            times.append(float(run.with_suffix('.seconds').read_text()))
+            with (run/'mass.csv').open() as log:
+                rows = list(csv.DictReader(log))
+            if int(rows[-1]['step']) != 42 or abs(float(rows[-1]['a'])-0.03) > 1e-14:
+                raise RuntimeError(f'Incomplete trajectory in {run}')
+            drift = max(drift, *(abs(float(r['relative_mass_drift'])) for r in rows))
+        writer.writerow([solver,median(times),drift,42])
+PY

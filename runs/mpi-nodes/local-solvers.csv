@@ -1,0 +1,4 @@
+solver,median_wall_s,max_relative_mass_drift,steps
+fftw,0.58,8.112692739342299e-10,42
+cg,0.79,8.0217432691703e-10,42
+multigrid,0.77,8.112692739342299e-10,42

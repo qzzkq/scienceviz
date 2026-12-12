@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Запуск из корня scienceviz: bash docs/results/2026-12-10/nbody-comparison.sh OLD_REPO OLD_EXE
+# Запуск из корня scienceviz: bash runs/qzz40/nbody-comparison.sh OLD_REPO OLD_EXE
 set -euo pipefail
 repo=$(realpath "${1:?укажите каталог старого N-body}")
 exe=$(realpath "${2:?укажите собранный nBodySim}")

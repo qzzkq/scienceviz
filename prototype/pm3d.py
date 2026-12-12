@@ -83,9 +83,10 @@ class ParticleMesh:
 def pad_modes(delta_k, n, m):
     """rfftn-образ поля n³ → поле m³ с теми же модами (интерполяция Фурье), m ≥ n."""
     h = n // 2
-    rows, src = np.r_[0:h, m - h:m], np.r_[0:h, n - h:n]
+    # В нечётной сетке частоты +h и −h различны.
+    rows = np.r_[0:n - h, m - h:m]
     out = np.zeros((m, m, m // 2 + 1), dtype=complex)
-    out[np.ix_(rows, rows, np.arange(h + 1))] = delta_k[np.ix_(src, src, np.arange(h + 1))]
+    out[np.ix_(rows, rows, np.arange(h + 1))] = delta_k
     return out * (m / n) ** 3
 
 
