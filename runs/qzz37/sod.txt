@@ -1,0 +1,6 @@
+Sod x transverse=1 steps=104 max_abs(rho,mom,E)=1.71153e-07,2.26819e-07,8.43469e-07 rel_mass=1.32455e-08
+Sod x transverse=3 steps=225 max_abs(rho,mom,E)=2.76936e-07,1.74472e-07,5.32051e-07 rel_mass=5.85009e-08
+Sod y transverse=1 steps=104 max_abs(rho,mom,E)=1.71153e-07,2.26819e-07,8.43469e-07 rel_mass=1.32455e-08
+Sod y transverse=3 steps=225 max_abs(rho,mom,E)=2.76936e-07,1.74472e-07,5.32051e-07 rel_mass=5.85009e-08
+Sod z transverse=1 steps=104 max_abs(rho,mom,E)=1.71153e-07,2.26819e-07,8.43469e-07 rel_mass=1.32455e-08
+Sod z transverse=3 steps=225 max_abs(rho,mom,E)=2.76936e-07,1.74472e-07,5.32051e-07 rel_mass=5.85009e-08

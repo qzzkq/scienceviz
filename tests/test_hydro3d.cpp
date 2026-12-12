@@ -48,11 +48,12 @@ void set_adiabatic_cell(Grid3D& grid, int x, int y, int z, double rho,
     grid.at(Field::Entropy, x, y, z) = p * std::pow(rho, -gm1) * std::pow(a, 3 * gm1);
 }
 
-void test_sod() {
+void test_sod(bool cuda = false) {
     svcore::Config1D c1;
     c1.cells = 96;
     c1.boundary = "periodic";
     HydroConfig3D c3;
+    c3.cuda_flux = cuda;
     c3.dx = c1.length / c1.cells;
     c3.gamma = c1.gamma;
     // У существующего C++-решателя 1D давление определяется по полной энергии.
@@ -245,6 +246,7 @@ int main(int argc, char** argv) {
             dump_reference_case();
         } else if (argc == 2 && std::string(argv[1]) == "--compare-cuda") {
             compare_cuda_step();
+            test_sod(true);
         } else if (argc == 2 && std::string(argv[1]) == "--benchmark-cpu") {
             benchmark_step(false);
         } else if (argc == 2 && std::string(argv[1]) == "--benchmark-cuda") {

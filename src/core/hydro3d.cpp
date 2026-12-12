@@ -269,6 +269,13 @@ void Hydro3D::step(Grid3D& grid, double dt, ScaleFactors3D a) const {
     const auto& c = config_;
     const PeriodicBlock block(grid, exchange_);
     Cells cells = load_cells(grid, c, block);
+#ifdef SV_CUDA_GAS
+    if (c.cuda_flux && !exchange_) {
+        cuda_periodic_step(cells.data(), block.size, cells.size(), c, dt, a);
+        store_cells(grid, cells, c, block);
+        return;
+    }
+#endif
     Cells w(cells.size());
     apply_sources(grid, cells, w, block, c, a.start, a.midpoint, 0);
     primitives(cells, block, c, a.midpoint, w);
