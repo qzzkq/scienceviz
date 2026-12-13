@@ -7,6 +7,10 @@
 
 namespace svmpi {
 
+inline MPI_Datatype grid_datatype() {
+    return sizeof(svcore::GridScalar) == sizeof(double) ? MPI_DOUBLE : MPI_FLOAT;
+}
+
 void check(int result, const char* operation);
 
 // Коллективное создание/уничтожение. Сетка живёт дольше обменника и не меняет

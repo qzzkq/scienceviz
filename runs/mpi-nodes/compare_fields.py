@@ -17,17 +17,22 @@ def checkpoint(root, solver, mode, target_a):
         raise ValueError(f"{run}: incomplete trajectory")
     path = run / f"checkpoint-{step}"
     state = (path / "state").read_text().split()
-    if (len(state) != 10 or state[0] != "SVZ_MPI_CHECKPOINT_1" or int(state[4]) != mode
+    if (len(state) != 10 or state[0] not in ("SVZ_MPI_CHECKPOINT_1", "SVZ_MPI_CHECKPOINT_F64") or int(state[4]) != mode
             or int(state[1]) <= 0 or int(state[7]) != step or float(state[6]) != float(last["time"])):
         raise ValueError(f"{path}: inconsistent checkpoint")
-    return path, (int(state[1]), *(float(state[k]) for k in (2, 3, 5, 6)))
+    return path, (int(state[1]), state[0], *(float(state[k]) for k in (2, 3, 5, 6)))
 
 
 def values(path, n):
     raw = path.read_bytes()
-    if len(raw) != 12 + 4*n**3 or raw[:12] != struct.pack("<8sI", b"SVZCUBE1", n):
+    if path.suffix == ".f64":
+        if len(raw) != 8*n**3:
+            raise ValueError(f"{path}: invalid double field size")
+        data = struct.unpack(f"={n**3}d", raw)
+    elif len(raw) != 12 + 4*n**3 or raw[:12] != struct.pack("<8sI", b"SVZCUBE1", n):
         raise ValueError(f"{path}: invalid cube size or header")
-    data = struct.unpack_from(f"<{n**3}f", raw, 12)
+    else:
+        data = struct.unpack_from(f"<{n**3}f", raw, 12)
     if not all(map(math.isfinite, data)):
         raise ValueError(f"{path}: nonfinite field")
     return data
@@ -41,7 +46,7 @@ def compare(root, target_a=0.03):
         if candidate != metadata:
             raise ValueError(f"{path}: grid, cosmology, mass or epoch differs from reference")
         for field in FIELDS:
-            name = field + ".f32"
+            name = field + (".f64" if metadata[1] == "SVZ_MPI_CHECKPOINT_F64" else ".f32")
             baseline = values(reference / name, metadata[0])
             actual = values(path / name, metadata[0])
             differences = [abs(a-b) for a, b in zip(actual, baseline)]

@@ -10,7 +10,7 @@ import tempfile
 
 def write_input(directory):
     directory.mkdir()
-    n = 8
+    n = 16
     for name in ("rho", "mom_x", "mom_y", "mom_z", "energy", "entropy"):
         values = []
         for i in range(n**3):
@@ -38,8 +38,9 @@ def compare(root, flags):
     run(saved, "resume", ["0.025", "0.03"], "--restart")
     final, = (root / "resume").glob("checkpoint-*")
     reference = root / "full" / final.name
-    assert len(list(final.glob("*.f32"))) == 7
-    for field in [*reference.glob("*.f32"), reference / "state"]:
+    suffix = ".f64" if (final / "phi.f64").exists() else ".f32"
+    assert len(list(final.glob("*" + suffix))) == 7
+    for field in [*reference.glob("*" + suffix), reference / "state"]:
         assert (final / field.name).read_bytes() == field.read_bytes(), field.name
 
     for log in ["mass.csv"] + (["poisson.csv"] if flags else []):
@@ -49,7 +50,7 @@ def compare(root, flags):
             row.pop("snapshot", None)
         assert resumed == expected, log
     assert run(saved, "wrong", ["0.024", "0.03"], "--restart", check=False).returncode
-    (saved / "phi.f32").unlink()
+    (saved / ("phi" + suffix)).unlink()
     assert run(saved, "broken", ["0.025", "0.03"], "--restart", check=False).returncode
 
 

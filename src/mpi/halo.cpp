@@ -71,11 +71,11 @@ void HaloExchange::exchange() {
     PhaseScope timer(Phase::exchange);
     for (auto field : fields_) {
         grid_.fill_halo_periodic_xy(field);
-        check(MPI_Sendrecv(grid_.z_send_hi(field), count_, MPI_FLOAT, upper_, 0,
-                           grid_.z_recv_lo(field), count_, MPI_FLOAT, lower_, 0,
+        check(MPI_Sendrecv(grid_.z_send_hi(field), count_, grid_datatype(), upper_, 0,
+                           grid_.z_recv_lo(field), count_, grid_datatype(), lower_, 0,
                            comm_, MPI_STATUS_IGNORE), "halo up");
-        check(MPI_Sendrecv(grid_.z_send_lo(field), count_, MPI_FLOAT, lower_, 1,
-                           grid_.z_recv_hi(field), count_, MPI_FLOAT, upper_, 1,
+        check(MPI_Sendrecv(grid_.z_send_lo(field), count_, grid_datatype(), lower_, 1,
+                           grid_.z_recv_hi(field), count_, grid_datatype(), upper_, 1,
                            comm_, MPI_STATUS_IGNORE), "halo down");
     }
 }

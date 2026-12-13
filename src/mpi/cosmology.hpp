@@ -52,7 +52,7 @@ private:
     PoissonConvergence convergence_{};
     svcore::Grid3D full_, local_;
     std::vector<int> counts_, offsets_;
-    std::vector<float> packed_, local_buffer_;
+    std::vector<svcore::GridScalar> packed_, local_buffer_;
     svcore::Cosmology cosmology_;
     double volume_, time_;
     std::size_t steps_ = 0;

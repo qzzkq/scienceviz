@@ -76,7 +76,7 @@ void visit_own_cells(const Grid3D& grid, Visit visit) {
 Cells load_cells(const Grid3D& grid, const HydroConfig3D& c, const PeriodicBlock& block) {
     if (grid.empty()) throw std::invalid_argument("Hydro3D: пустой блок");
     const int count = field_count(c);
-    std::array<const float*, Components> fields{};
+    std::array<const GridScalar*, Components> fields{};
     for (int k = 0; k < count; ++k) fields[k] = grid.data(kGasFields[k]);
     Cells cells(block.end + block.begin);
     visit_own_cells(grid, [&](std::size_t i, std::size_t offset) {
@@ -94,19 +94,19 @@ Cells load_cells(const Grid3D& grid, const HydroConfig3D& c, const PeriodicBlock
 
 void store_cells(Grid3D& grid, const Cells& cells, const HydroConfig3D& c, const PeriodicBlock& block) {
     const int count = field_count(c);
-    constexpr double max_value = std::numeric_limits<float>::max();
+    constexpr double max_value = std::numeric_limits<GridScalar>::max();
     for (std::size_t i = block.begin; i < block.end; ++i) {
         const State& u = cells[i];
         for (int k = 0; k < count; ++k) {
             if (!std::isfinite(u[k]) || std::abs(u[k]) > max_value)
-                throw std::overflow_error("Hydro3D: результат вне диапазона float");
+                throw std::overflow_error("Hydro3D: результат вне диапазона GridScalar");
         }
     }
-    std::array<float*, Components> fields{};
+    std::array<GridScalar*, Components> fields{};
     for (int k = 0; k < count; ++k) fields[k] = grid.data(kGasFields[k]);
     visit_own_cells(grid, [&](std::size_t i, std::size_t offset) {
         i += block.begin;
-        for (int k = 0; k < count; ++k) fields[k][offset] = static_cast<float>(cells[i][k]);
+        for (int k = 0; k < count; ++k) fields[k][offset] = static_cast<GridScalar>(cells[i][k]);
     });
     if (block.exchange) block.exchange->refresh_gas_halo(grid);
     else for (int k = 0; k < count; ++k) grid.fill_halo_periodic(kGasFields[k]);
@@ -202,7 +202,7 @@ void apply_sources(const Grid3D& grid, Cells& cells, Cells& w, const PeriodicBlo
     // Первый полукик применяет силу при a_start и затем трение: множители
     // (1/a_start) * (a_start/a_end) сокращаются. Во втором сила берётся при a_end.
     const double force_weight = dt_force / (2 * c.dx * a_end);
-    const float* phi = grid.data(Field::Phi);
+    const GridScalar* phi = grid.data(Field::Phi);
     const std::array<std::size_t, 3> stride{grid.stride_x(), grid.stride_y(), grid.stride_z()};
     visit_own_cells(grid, [&](std::size_t i, std::size_t offset) {
         i += block.begin;
@@ -228,8 +228,8 @@ Hydro3D::Hydro3D(HydroConfig3D config, const HydroSlabExchange* exchange)
     if (c.cuda_flux) throw std::invalid_argument("CUDA gas requires SV_CUDA_GAS=ON");
 #endif
     if (!positive(c.dx) || !positive(c.cfl) || c.cfl > 1 ||
-        !positive(c.rho_floor) || c.rho_floor < std::numeric_limits<float>::denorm_min() ||
-        c.rho_floor > std::numeric_limits<float>::max() || !positive(c.e_floor) ||
+        !positive(c.rho_floor) || c.rho_floor < std::numeric_limits<GridScalar>::denorm_min() ||
+        c.rho_floor > std::numeric_limits<GridScalar>::max() || !positive(c.e_floor) ||
         !std::isfinite(c.gamma) || c.gamma <= 1 || !std::isfinite(c.eta) || c.eta < 0 ||
         !std::isfinite(c.sound_speed) || c.sound_speed < 0 || !positive(c.max_dlna) ||
         (c.order != 1 && c.order != 2)) {

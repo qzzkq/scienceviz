@@ -116,7 +116,7 @@ void test_fields_are_separate() {
     CHECK(grid.at(Field::Entropy, 1, 1, 1) == 7.0f);
 
     // Указатель на поле — плоский массив float, без обёрток: годится для GPU.
-    float* rho = grid.data(Field::Rho);
+    svcore::GridScalar* rho = grid.data(Field::Rho);
     rho[grid.index(0, 0, 0)] = 42.0f;
     CHECK(grid.at(Field::Rho, 0, 0, 0) == 42.0f);
     CHECK(grid.at(Field::MomX, 0, 0, 0) == 2.0f);
@@ -238,7 +238,7 @@ void test_z_slabs_are_contiguous() {
         }
         CHECK(gaps == 0);
 
-        const float* base = grid.data(Field::Rho);
+        const svcore::GridScalar* base = grid.data(Field::Rho);
         CHECK(grid.z_recv_lo(Field::Rho) == base + grid.index(-halo, -halo, -halo));
         CHECK(grid.z_send_lo(Field::Rho) == base + grid.index(-halo, -halo, 0));
         CHECK(grid.z_send_hi(Field::Rho) == base + grid.index(-halo, -halo, grid.nz() - halo));
@@ -255,8 +255,8 @@ void test_z_slabs_are_contiguous() {
         fill_own_markers(grid, Field::Rho);
         grid.fill_halo_periodic(Field::Rho);
         int bad = 0;
-        const float* send_hi = grid.z_send_hi(Field::Rho);
-        const float* recv_lo = grid.z_recv_lo(Field::Rho);
+        const svcore::GridScalar* send_hi = grid.z_send_hi(Field::Rho);
+        const svcore::GridScalar* recv_lo = grid.z_recv_lo(Field::Rho);
         for (std::size_t i = 0; i < grid.z_slab_count(); ++i) {
             if (send_hi[i] != recv_lo[i]) {
                 ++bad;

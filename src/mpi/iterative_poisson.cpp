@@ -80,7 +80,7 @@ PoissonConvergence iterative_poisson(svcore::Grid3D& grid, int global_nz, double
     for (int z = 0; z < nz; ++z)
         for (int y = 0; y < ny; ++y)
             for (int x = 0; x < nx; ++x, ++i)
-                grid.at(svcore::Field::Phi,x,y,z) = static_cast<float>(phi[i] - gauge);
+                grid.at(svcore::Field::Phi,x,y,z) = static_cast<svcore::GridScalar>(phi[i] - gauge);
     return {iter, initial > 0 ? std::sqrt(current / initial) : 0};
 }
 }

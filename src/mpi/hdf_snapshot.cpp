@@ -46,7 +46,7 @@ void svmpi::write_hdf_density(const std::string& path, const svcore::Grid3D& gri
     require(H5Sselect_hyperslab(global, H5S_SELECT_SET, start, nullptr, count, nullptr), "select output slab");
     hid_t transfer = H5Pcreate(H5P_DATASET_XFER);
     require(H5Pset_dxpl_mpio(transfer, H5FD_MPIO_COLLECTIVE), "collective transfer");
-    require(H5Dwrite(density, H5T_NATIVE_FLOAT, local, global, transfer, grid.data(svcore::Field::Rho)), "write slab");
+    require(H5Dwrite(density, sizeof(svcore::GridScalar) == 8 ? H5T_NATIVE_DOUBLE : H5T_NATIVE_FLOAT, local, global, transfer, grid.data(svcore::Field::Rho)), "write slab");
     hid_t scalar = H5Screate(H5S_SCALAR);
     hid_t a = H5Acreate2(file, "a", H5T_IEEE_F64LE, scalar, H5P_DEFAULT, H5P_DEFAULT);
     require(H5Awrite(a, H5T_NATIVE_DOUBLE, &epoch), "write epoch");

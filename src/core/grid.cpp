@@ -67,39 +67,39 @@ bool Grid3D::contains_with_halo(int x, int y, int z) const {
         && z >= -halo_ && z < nz_ + halo_;
 }
 
-std::vector<float>& Grid3D::field_data(Field field) {
+std::vector<GridScalar>& Grid3D::field_data(Field field) {
     const int i = static_cast<int>(field);
     assert(i >= 0 && i < kFieldCount);
     return fields_[i];
 }
 
-const std::vector<float>& Grid3D::field_data(Field field) const {
+const std::vector<GridScalar>& Grid3D::field_data(Field field) const {
     const int i = static_cast<int>(field);
     assert(i >= 0 && i < kFieldCount);
     return fields_[i];
 }
 
-float* Grid3D::data(Field field) { return field_data(field).data(); }
+GridScalar* Grid3D::data(Field field) { return field_data(field).data(); }
 
-const float* Grid3D::data(Field field) const { return field_data(field).data(); }
+const GridScalar* Grid3D::data(Field field) const { return field_data(field).data(); }
 
-void Grid3D::fill(Field field, float value) {
-    std::vector<float>& cells = field_data(field);
+void Grid3D::fill(Field field, GridScalar value) {
+    std::vector<GridScalar>& cells = field_data(field);
     const std::size_t n = cells.size();
-    float* out = cells.data();
+    GridScalar* out = cells.data();
     for (std::size_t i = 0; i < n; ++i) {
         out[i] = value;
     }
 }
 
-void Grid3D::fill_all(float value) {
+void Grid3D::fill_all(GridScalar value) {
     for (int i = 0; i < kFieldCount; ++i) {
         fill(static_cast<Field>(i), value);
     }
 }
 
 double Grid3D::sum_own(Field field) const {
-    const float* cells = data(field);
+    const GridScalar* cells = data(field);
     double sum = 0.0;
     for (int z = 0; z < nz_; ++z) {
         for (int y = 0; y < ny_; ++y) {
@@ -116,7 +116,7 @@ void Grid3D::fill_halo_periodic_xy(Field field) {
     if (empty()) {
         return;
     }
-    float* cells = data(field);
+    GridScalar* cells = data(field);
     const int g = halo_;
 
     // Два прохода по всё более широкому диапазону: углы x/y получаются
@@ -148,16 +148,16 @@ void Grid3D::fill_halo_periodic(Field field) {
         return;
     }
     fill_halo_periodic_xy(field);
-    float* cells = data(field);
+    GridScalar* cells = data(field);
     const int g = halo_;
 
     // 3) По z: целыми плоскостями, они лежат одним куском.
     const std::size_t plane = plane_count();
     for (int t = 1; t <= g; ++t) {
-        const float* src_lo = cells + z_plane_offset(nz_ - t);
-        float* dst_lo = cells + z_plane_offset(-t);
-        const float* src_hi = cells + z_plane_offset(t - 1);
-        float* dst_hi = cells + z_plane_offset(nz_ - 1 + t);
+        const GridScalar* src_lo = cells + z_plane_offset(nz_ - t);
+        GridScalar* dst_lo = cells + z_plane_offset(-t);
+        const GridScalar* src_hi = cells + z_plane_offset(t - 1);
+        GridScalar* dst_hi = cells + z_plane_offset(nz_ - 1 + t);
         for (std::size_t i = 0; i < plane; ++i) {
             dst_lo[i] = src_lo[i];
             dst_hi[i] = src_hi[i];

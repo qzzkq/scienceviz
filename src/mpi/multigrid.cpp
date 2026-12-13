@@ -13,10 +13,11 @@
 
 namespace svmpi {
 
-// A cell-centred two-grid V-cycle. Fine-grid Jacobi sweeps run on the slabs.
+namespace {
+// Recursive cell-centred V-cycle. Fine-grid Jacobi sweeps run on the slabs.
 // Only the coarse residual and correction cross the rank-zero solver boundary.
-PoissonConvergence multigrid_poisson(svcore::Grid3D& grid, int global_nz, double dx,
-                                    double factor, MPI_Comm comm) {
+PoissonConvergence solve_level(svcore::Grid3D& grid, int global_nz, double dx,
+                                    double factor, MPI_Comm comm, bool correction) {
     using svcore::Field;
     const int nx = grid.nx(), ny = grid.ny(), nz = grid.nz();
     if (nx % 2 || ny % 2 || global_nz % 2)
@@ -40,7 +41,10 @@ PoissonConvergence multigrid_poisson(svcore::Grid3D& grid, int global_nz, double
     std::unique_ptr<svcore::Poisson3D> coarse_solver;
     if (rank == 0) {
         coarse_grid = svcore::Grid3D(cx, cy, cz, 1);
-        coarse_solver = std::make_unique<svcore::Poisson3D>(coarse_grid, 2.0);
+        // The discrete operator on each level is scaled by its cell width squared.
+        // Stop at the smallest even subdivision or a small direct solve.
+        if (std::min({cx, cy, cz}) <= 4 || cx%2 || cy%2 || cz%2)
+            coarse_solver = std::make_unique<svcore::Poisson3D>(coarse_grid, 2.0);
     }
     const double mean = sum(grid.sum_own(Field::Rho)) / cells;
     std::vector<double> rhs(count), residual(count), padded(grid.own_count() + 2ULL*plane);
@@ -79,10 +83,11 @@ PoissonConvergence multigrid_poisson(svcore::Grid3D& grid, int global_nz, double
         return std::sqrt(sum(std::inner_product(residual.begin(), residual.end(), residual.begin(), 0.0)));
     };
     const double initial = norm();
+    if (!std::isfinite(initial)) throw std::runtime_error("invalid multigrid source");
     double relative = initial > 0 ? 1 : 0;
     int cycles = 0;
     while (relative > 1e-8) {
-        if (++cycles > 100) throw std::runtime_error("two-grid Poisson did not converge");
+        if (++cycles > 100) throw std::runtime_error("multigrid Poisson did not converge");
         smooth();
         std::fill(coarse.begin(), coarse.end(), 0);
         for (int z = 0; z < nz; ++z)
@@ -99,7 +104,10 @@ PoissonConvergence multigrid_poisson(svcore::Grid3D& grid, int global_nz, double
                 for (int y = 0; y < cy; ++y)
                     for (int x = 0; x < cx; ++x)
                         coarse_grid.at(Field::Rho,x,y,z) = reduced[(z*cy+y)*cx+x];
-            coarse_solver->solve(coarse_grid, -1.0);
+            if (coarse_solver)
+                coarse_solver->solve(coarse_grid, -1.0);
+            else
+                solve_level(coarse_grid, cz, 2.0, -1.0, MPI_COMM_SELF, true);
             for (int z = 0; z < cz; ++z)
                 for (int y = 0; y < cy; ++y)
                     for (int x = 0; x < cx; ++x)
@@ -129,6 +137,7 @@ PoissonConvergence multigrid_poisson(svcore::Grid3D& grid, int global_nz, double
         smooth();
         relative = norm()/initial;
         if (!std::isfinite(relative)) throw std::runtime_error("nonfinite multigrid residual");
+        if (correction) break;
     }
     const double gauge = sum(std::accumulate(phi, phi+count, 0.0))/cells;
     for (int z = 0; z < nz; ++z)
@@ -137,4 +146,10 @@ PoissonConvergence multigrid_poisson(svcore::Grid3D& grid, int global_nz, double
                 grid.at(Field::Phi,x,y,z) = phi[(z*ny+y)*nx+x] - gauge;
     return {cycles, relative};
 }
+} // namespace
+
+PoissonConvergence multigrid_poisson(svcore::Grid3D& grid, int global_nz, double dx,
+                                    double factor, MPI_Comm comm) {
+    return solve_level(grid, global_nz, dx, factor, comm, false);
 }
+} // namespace svmpi

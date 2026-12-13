@@ -8,8 +8,8 @@
 
 namespace svcore {
 
-Sim3D::Sim3D(Grid3D grid, HydroConfig3D config, Cosmology cosmology, double a_start)
-    : grid_(std::move(grid)), hydro_(config), cosmology_(cosmology), poisson_(grid_, config.dx),
+Sim3D::Sim3D(Grid3D grid, HydroConfig3D config, Cosmology cosmology, double a_start, bool use_cufft)
+    : grid_(std::move(grid)), hydro_(config), cosmology_(cosmology), poisson_(grid_, config.dx, use_cufft),
       cell_volume_(config.dx * config.dx * config.dx), time_(cosmology_.t_of_a(a_start)) {
     if (!(a_start > 0 && std::isfinite(time_) && time_ > 0))
         throw std::invalid_argument("Sim3D: неверный начальный масштабный фактор");

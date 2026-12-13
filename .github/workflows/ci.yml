@@ -11,7 +11,10 @@ jobs:
       fail-fast: false
       matrix:
         # Debug нужен ради assert в индексации сетки, в Release они выключены.
-        build_type: [Debug, Release]
+        include:
+          - {build_type: Debug, precision: float}
+          - {build_type: Release, precision: float}
+          - {build_type: Release, precision: double}
     steps:
       - uses: actions/checkout@v4
 
@@ -26,13 +29,23 @@ jobs:
         run: sudo apt-get update && sudo apt-get install -y libfftw3-dev
 
       - name: Configure
-        run: cmake -S . -B build -DCMAKE_BUILD_TYPE=${{ matrix.build_type }} -DSCIENCEVIZ_BUILD_SIM3D=ON
+        run: >-
+          cmake -S . -B build -DCMAKE_BUILD_TYPE=${{ matrix.build_type }}
+          -DSCIENCEVIZ_BUILD_SIM3D=ON
+          -DSV_DOUBLE_GRID=${{ matrix.precision == 'double' && 'ON' || 'OFF' }}
 
       - name: Build
         run: cmake --build build --parallel
 
       - name: Test
         run: ctest --test-dir build --output-on-failure
+
+      - name: Verify weak-mode power growth within one percent
+        if: matrix.precision == 'double'
+        run: |
+          python3 -m pip install matplotlib
+          python3 prototype/gravity_reference.py build/reference.npz
+          python3 prototype/check_cpp_growth.py build/reference.npz build/ch1_dust_growth
 
   mpi:
     runs-on: ubuntu-latest

@@ -6,7 +6,13 @@
 
 namespace svcore {
 
-// Поля газа на сетке. На каждое поле — свой плоский массив float, внутри ячейки
+#ifdef SV_DOUBLE_GRID
+using GridScalar = double;
+#else
+using GridScalar = float;
+#endif
+
+// Поля газа на сетке. На каждое поле — свой плоский массив GridScalar, внутри ячейки
 // нет ни указателей, ни объектов: такую раскладку можно без переделки отдать на GPU.
 enum class Field : int {
     Rho = 0,
@@ -74,14 +80,14 @@ public:
         return px + static_cast<std::size_t>(sx_) * (py + static_cast<std::size_t>(sy_) * pz);
     }
 
-    float* data(Field field);
-    const float* data(Field field) const;
+    GridScalar* data(Field field);
+    const GridScalar* data(Field field) const;
 
-    float& at(Field field, int x, int y, int z) { return data(field)[index(x, y, z)]; }
-    float at(Field field, int x, int y, int z) const { return data(field)[index(x, y, z)]; }
+    GridScalar& at(Field field, int x, int y, int z) { return data(field)[index(x, y, z)]; }
+    GridScalar at(Field field, int x, int y, int z) const { return data(field)[index(x, y, z)]; }
 
-    void fill(Field field, float value);
-    void fill_all(float value);
+    void fill(Field field, GridScalar value);
+    void fill_all(GridScalar value);
 
     // Сумма по своим ячейкам, гало не учитывается.
     double sum_own(Field field) const;
@@ -99,15 +105,15 @@ public:
     // Каждый кусок непрерывен и содержит z_slab_count() элементов.
     std::size_t z_slab_count() const { return plane_count() * static_cast<std::size_t>(halo_); }
 
-    float* z_send_lo(Field field) { return data(field) + z_plane_offset(0); }
-    float* z_send_hi(Field field) { return data(field) + z_plane_offset(nz_ - halo_); }
-    float* z_recv_lo(Field field) { return data(field) + z_plane_offset(-halo_); }
-    float* z_recv_hi(Field field) { return data(field) + z_plane_offset(nz_); }
+    GridScalar* z_send_lo(Field field) { return data(field) + z_plane_offset(0); }
+    GridScalar* z_send_hi(Field field) { return data(field) + z_plane_offset(nz_ - halo_); }
+    GridScalar* z_recv_lo(Field field) { return data(field) + z_plane_offset(-halo_); }
+    GridScalar* z_recv_hi(Field field) { return data(field) + z_plane_offset(nz_); }
 
-    const float* z_send_lo(Field field) const { return data(field) + z_plane_offset(0); }
-    const float* z_send_hi(Field field) const { return data(field) + z_plane_offset(nz_ - halo_); }
-    const float* z_recv_lo(Field field) const { return data(field) + z_plane_offset(-halo_); }
-    const float* z_recv_hi(Field field) const { return data(field) + z_plane_offset(nz_); }
+    const GridScalar* z_send_lo(Field field) const { return data(field) + z_plane_offset(0); }
+    const GridScalar* z_send_hi(Field field) const { return data(field) + z_plane_offset(nz_ - halo_); }
+    const GridScalar* z_recv_lo(Field field) const { return data(field) + z_plane_offset(-halo_); }
+    const GridScalar* z_recv_hi(Field field) const { return data(field) + z_plane_offset(nz_); }
 
     // Начало плоскости z = const вместе с её гало по x и y.
     std::size_t z_plane_offset(int z) const { return index(-halo_, -halo_, z); }
@@ -115,8 +121,8 @@ public:
     static constexpr int kMaxHalo = 2;
 
 private:
-    std::vector<float>& field_data(Field field);
-    const std::vector<float>& field_data(Field field) const;
+    std::vector<GridScalar>& field_data(Field field);
+    const std::vector<GridScalar>& field_data(Field field) const;
 
     int nx_ = 0;
     int ny_ = 0;
@@ -125,7 +131,7 @@ private:
     int sx_ = 0;
     int sy_ = 0;
     int sz_ = 0;
-    std::vector<float> fields_[kFieldCount];
+    std::vector<GridScalar> fields_[kFieldCount];
 };
 
 }  // namespace svcore

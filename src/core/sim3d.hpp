@@ -8,7 +8,7 @@ namespace svcore {
 
 class Sim3D {
 public:
-    Sim3D(Grid3D grid, HydroConfig3D config, Cosmology cosmology, double a_start);
+    Sim3D(Grid3D grid, HydroConfig3D config, Cosmology cosmology, double a_start, bool use_cufft = false);
 
     // Один шаг с ограничениями CFL и dln(a), при необходимости до точного time_limit.
     void step_towards(double time_limit);

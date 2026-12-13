@@ -30,7 +30,7 @@ void test_cosmology() {
     }
 }
 
-void test_poisson() {
+void test_poisson(bool gpu = false) {
     Grid3D grid(8, 7, 6, 2);
     const double dx = 0.5;
     const double coefficient = 3.0;
@@ -45,7 +45,7 @@ void test_poisson() {
         for (int y = 0; y < grid.ny(); ++y)
             for (int x = 0; x < grid.nx(); ++x)
                 grid.at(Field::Rho, x, y, z) = 2 + 0.5 * std::cos(kx*x + ky*y + kz*z);
-    svcore::Poisson3D poisson(grid, dx);
+    svcore::Poisson3D poisson(grid, dx, gpu);
     poisson.solve(grid, coefficient);
     for (int z = 0; z < grid.nz(); ++z)
         for (int y = 0; y < grid.ny(); ++y)
@@ -89,6 +89,9 @@ int main() {
     try {
         test_cosmology();
         test_poisson();
+#ifdef SV_CUFFT
+        test_poisson(true);
+#endif
         test_simulation();
     } catch (const std::exception& e) {
         std::cerr << e.what() << '\n';

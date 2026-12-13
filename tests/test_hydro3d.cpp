@@ -160,7 +160,7 @@ void test_dust_and_isothermal() {
     iso.step(grid, dt);
     require(grid.at(Field::MomX, 3, 0, 0) > 0 && grid.at(Field::MomX, 4, 0, 0) > 0,
             "Изотермический поток направлен по перепаду давления");
-    require(grid.sum_own(Field::Rho) == 8.0, "Масса изотермического газа");
+    require(std::abs(grid.sum_own(Field::Rho) - 8.0) < 1e-14, "Масса изотермического газа");
 }
 
 // Данные для сверки с Python. Строки идут в порядке z, y, x.

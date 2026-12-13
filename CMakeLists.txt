@@ -32,6 +32,11 @@ add_library(svcore
 )
 target_include_directories(svcore PUBLIC src)
 
+option(SV_DOUBLE_GRID "Store 3D fields in double precision" OFF)
+if(SV_DOUBLE_GRID)
+    target_compile_definitions(svcore PUBLIC SV_DOUBLE_GRID)
+endif()
+
 option(SV_HYDRO_OPENMP "Parallelize CPU gas fluxes with OpenMP" OFF)
 if(SV_HYDRO_OPENMP)
     find_package(OpenMP REQUIRED COMPONENTS CXX)
@@ -67,6 +72,7 @@ target_link_libraries(grid_volume_tests PRIVATE grid_volume)
 add_executable(hydro3d_tests tests/test_hydro3d.cpp)
 target_link_libraries(hydro3d_tests PRIVATE svcore)
 
+option(SV_CUFFT "Enable --cufft for single-node gravity" OFF)
 option(SCIENCEVIZ_BUILD_SIM3D "Build the FFTW-based cosmological solver" OFF)
 if(SCIENCEVIZ_BUILD_SIM3D)
     find_path(FFTW3_INCLUDE_DIR fftw3.h)
@@ -83,11 +89,29 @@ if(SCIENCEVIZ_BUILD_SIM3D)
     target_link_libraries(svcosmo PUBLIC svcore PRIVATE ${FFTW3_LIBRARY})
     target_include_directories(svcosmo SYSTEM PRIVATE ${FFTW3_INCLUDE_DIR})
 
+    if(SV_CUFFT)
+        enable_language(CUDA)
+        find_package(CUDAToolkit REQUIRED)
+        target_sources(svcosmo PRIVATE src/core/cufft_solver.cu)
+        target_compile_definitions(svcosmo PRIVATE SV_CUFFT)
+        target_link_libraries(svcosmo PRIVATE CUDA::cufft)
+        set_target_properties(svcosmo PROPERTIES CUDA_STANDARD 17 CUDA_STANDARD_REQUIRED YES)
+    endif()
+
     add_executable(scienceviz_sim3d src/sim3d_main.cpp)
     target_link_libraries(scienceviz_sim3d PRIVATE svcosmo grid_volume)
 
+    add_executable(resolution_study tests/resolution_study.cpp)
+    target_link_libraries(resolution_study PRIVATE svcosmo)
+
+    add_executable(ch1_dust_growth tests/ch1_dust_growth.cpp)
+    target_link_libraries(ch1_dust_growth PRIVATE svcosmo)
+
     add_executable(sim3d_tests tests/test_sim3d.cpp)
     target_link_libraries(sim3d_tests PRIVATE svcosmo)
+    if(SV_CUFFT)
+        target_compile_definitions(sim3d_tests PRIVATE SV_CUFFT)
+    endif()
 endif()
 
 enable_testing()

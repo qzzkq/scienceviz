@@ -13,11 +13,11 @@ using svcore::Field;
 using svcore::Grid3D;
 
 namespace {
-void copy_rows(Grid3D& grid, Field field, float* packed, bool pack) {
+void copy_rows(Grid3D& grid, Field field, svcore::GridScalar* packed, bool pack) {
     const auto nx = grid.nx();
     for (int z = 0; z < grid.nz(); ++z)
         for (int y = 0; y < grid.ny(); ++y) {
-            float* row = grid.data(field) + grid.index(0, y, z);
+            svcore::GridScalar* row = grid.data(field) + grid.index(0, y, z);
             if (pack) std::copy_n(row, nx, packed);
             else std::copy_n(packed, nx, row);
             packed += nx;
@@ -79,13 +79,13 @@ void DistributedCosmology::transfer(Field field, bool gather) {
     const int count = counts_[rank_];
     if (gather) {
         copy_rows(local_, field, local_buffer_.data(), true);
-        check(MPI_Gatherv(local_buffer_.data(), count, MPI_FLOAT, packed_.data(), counts_.data(),
-                          offsets_.data(), MPI_FLOAT, 0, comm_), "gather slabs");
+        check(MPI_Gatherv(local_buffer_.data(), count, grid_datatype(), packed_.data(), counts_.data(),
+                          offsets_.data(), grid_datatype(), 0, comm_), "gather slabs");
         if (rank_ == 0) copy_rows(full_, field, packed_.data(), false);
     } else {
         if (rank_ == 0) copy_rows(full_, field, packed_.data(), true);
-        check(MPI_Scatterv(packed_.data(), counts_.data(), offsets_.data(), MPI_FLOAT,
-                           local_buffer_.data(), count, MPI_FLOAT, 0, comm_), "scatter slabs");
+        check(MPI_Scatterv(packed_.data(), counts_.data(), offsets_.data(), grid_datatype(),
+                           local_buffer_.data(), count, grid_datatype(), 0, comm_), "scatter slabs");
         copy_rows(local_, field, local_buffer_.data(), false);
     }
 }

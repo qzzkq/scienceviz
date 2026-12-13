@@ -37,13 +37,30 @@ double number(const char* text) {
     return value;
 }
 
-Grid3D load_initial(const fs::path& directory, bool checkpoint = false) {
+Grid3D load_initial(const fs::path& directory, bool checkpoint = false, int double_size = 0) {
     constexpr std::array<Field, 7> fields{
         Field::Rho, Field::MomX, Field::MomY, Field::MomZ, Field::Energy, Field::Entropy, Field::Phi,
     };
     Grid3D grid;
     for (Field field : fields) {
         if (field == Field::Phi && !checkpoint) continue;
+        if (double_size) {
+            const auto path = directory / (std::string(svcore::field_name(field)) + ".f64");
+            std::ifstream input(path, std::ios::binary);
+            if (!input || fs::file_size(path) != sizeof(double)*static_cast<std::uintmax_t>(double_size)*double_size*double_size)
+                throw std::runtime_error("invalid double checkpoint field: " + path.string());
+            if (grid.empty()) grid = Grid3D(double_size, double_size, double_size, 2);
+            for (int z = 0; z < double_size; ++z)
+                for (int y = 0; y < double_size; ++y)
+                    for (int x = 0; x < double_size; ++x) {
+                        double value;
+                        if (!input.read(reinterpret_cast<char*>(&value), sizeof(value)) ||
+                            !std::isfinite(value) || (field == Field::Rho && value <= 0))
+                            throw std::runtime_error("invalid double checkpoint value");
+                        grid.at(field,x,y,z) = value;
+                    }
+            continue;
+        }
         const auto path = directory / (std::string(svcore::field_name(field)) + ".f32");
         Volume volume;
         std::string error;
@@ -72,6 +89,7 @@ struct Checkpoint {
     int n = 0;
     double length = 0, omega_m = 0, mass0 = 0;
     int mode = 0;
+    bool wide = false;
     svmpi::RestartState state{};
 };
 
@@ -82,10 +100,13 @@ Checkpoint read_checkpoint(const fs::path& directory) {
     auto& s = cp.state;
     if (!(input >> version >> cp.n >> cp.length >> cp.omega_m >> cp.mode >> cp.mass0
           >> s.time >> s.steps >> s.convergence.iterations >> s.convergence.relative_residual)
-        || version != "SVZ_MPI_CHECKPOINT_1" || cp.n <= 0 || !std::isfinite(cp.mass0) || cp.mass0 <= 0
+        || (version != "SVZ_MPI_CHECKPOINT_1" && version != "SVZ_MPI_CHECKPOINT_F64") || cp.n <= 0 || !std::isfinite(cp.mass0) || cp.mass0 <= 0
         || !std::isfinite(s.time) || s.time <= 0 || !std::isfinite(s.convergence.relative_residual)
         || s.convergence.relative_residual < 0 || s.convergence.iterations < 0)
         throw std::runtime_error("invalid MPI checkpoint metadata");
+    cp.wide = version == "SVZ_MPI_CHECKPOINT_F64";
+    if (cp.wide && sizeof(svcore::GridScalar) != sizeof(double))
+        throw std::runtime_error("double checkpoint requires SV_DOUBLE_GRID");
     return cp;
 }
 
@@ -98,6 +119,16 @@ void save_checkpoint(svmpi::DistributedCosmology& sim, const fs::path& output,
         const auto field = static_cast<Field>(k);
         const auto& grid = sim.gather_field(field);
         if (rank != 0) continue;
+        if (sizeof(svcore::GridScalar) == sizeof(double)) {
+            const auto file = temp / (std::string(svcore::field_name(field)) + ".f64");
+            std::ofstream out(file, std::ios::binary);
+            for (int z = 0; z < grid.nz(); ++z)
+                for (int y = 0; y < grid.ny(); ++y)
+                    out.write(reinterpret_cast<const char*>(grid.data(field) + grid.index(0,y,z)), grid.nx()*sizeof(double));
+            out.close();
+            if (!out) throw std::runtime_error("failed to write double checkpoint");
+            continue;
+        }
         Volume cube(grid.nx());
         for (int z = 0; z < grid.nz(); ++z)
             for (int y = 0; y < grid.ny(); ++y)
@@ -111,7 +142,7 @@ void save_checkpoint(svmpi::DistributedCosmology& sim, const fs::path& output,
         std::ofstream meta(temp / "state");
         const auto cg = sim.convergence();
         meta << std::setprecision(std::numeric_limits<double>::max_digits10)
-             << "SVZ_MPI_CHECKPOINT_1 " << sim.local_grid().nx() << ' ' << length << ' ' << omega_m
+             << (sizeof(svcore::GridScalar) == 8 ? "SVZ_MPI_CHECKPOINT_F64 " : "SVZ_MPI_CHECKPOINT_1 ") << sim.local_grid().nx() << ' ' << length << ' ' << omega_m
              << ' ' << static_cast<int>(mode) << ' ' << mass0 << ' ' << sim.time() << ' ' << sim.steps()
              << ' ' << cg.iterations << ' ' << cg.relative_residual << '\n';
         meta.close();
@@ -143,6 +174,9 @@ void log_mass(std::ostream& log, const Simulation& sim, double initial_mass, dou
 
 int run(int argc, char** argv, int rank) {
     bool cuda_flux = false;
+#ifndef SCIENCEVIZ_MPI_SIM3D
+    bool use_cufft = false;
+#endif
 #ifdef SCIENCEVIZ_MPI_SIM3D
     GravityMode mode = GravityMode::fftw;
     bool profile = false, checkpoint = false, restart = false;
@@ -153,6 +187,9 @@ int run(int argc, char** argv, int rank) {
     while (argc > 1) {
         const std::string flag(argv[argc-1]);
         if (flag == "--cuda-gas") cuda_flux = true;
+#ifndef SCIENCEVIZ_MPI_SIM3D
+        else if (flag == "--cufft") use_cufft = true;
+#endif
 #ifdef SCIENCEVIZ_MPI_SIM3D
         else if (flag == "--checkpoint") checkpoint = true;
         else if (flag == "--restart") restart = true;
@@ -202,7 +239,7 @@ int run(int argc, char** argv, int rank) {
     Grid3D grid;
 #ifdef SCIENCEVIZ_MPI_SIM3D
     if (rank == 0) {
-        grid = load_initial(argv[1], restart);
+        grid = load_initial(argv[1], restart, cp.wide ? cp.n : 0);
         if (restart && grid.nx() != cp.n) throw std::runtime_error("checkpoint dimensions mismatch");
     }
 #else
@@ -219,7 +256,7 @@ int run(int argc, char** argv, int rank) {
     auto snapshot_grid = [&]() -> const Grid3D& { return sim.gather_field(Field::Rho); };
 #else
     config.dx = length / n;
-    svcore::Sim3D sim(std::move(grid), config, cosmology, a_start);
+    svcore::Sim3D sim(std::move(grid), config, cosmology, a_start, use_cufft);
     auto snapshot_grid = [&]() -> const Grid3D& { return sim.grid(); };
 #endif
     std::ofstream log;
