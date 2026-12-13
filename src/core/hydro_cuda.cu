@@ -22,12 +22,12 @@ struct DeviceCells {
     ~DeviceCells() { cudaFree(ptr); }
 };
 
-__global__ void update(State* target, const State* primitive, std::array<int,3> dims,
+__global__ void update(State* target, const State* source, const State* primitive, std::array<int,3> dims,
                        std::size_t begin, std::size_t end, HydroConfig3D config, double weight) {
     const std::size_t offset = std::size_t(blockIdx.x)*blockDim.x + threadIdx.x;
     const std::size_t i = begin + offset;
     if (i >= end) return;
-    State cell = target[offset];
+    State cell = source[offset];
     std::size_t stride = 1;
     const int count = config.gas == GasKind3D::Adiabatic ? Components : Energy;
     for (int axis = 0; axis < 3; ++axis) {
@@ -128,14 +128,14 @@ void cuda_periodic_step(HydroSlabExchange::State* host, std::array<int,3> dims, 
     const double weight = dt/(a.midpoint*c.dx);
     if (c.order == 2) {
         DeviceCells stage(n);
-        check(cudaMemcpy(stage.ptr, cells.ptr, bytes, cudaMemcpyDeviceToDevice), "copy RK2 stage");
-        update<<<blocks,128>>>(stage.ptr, primitive.ptr, dims, 0, n, c, weight);
+        // Each thread writes its own stage value directly from the original state.
+        update<<<blocks,128>>>(stage.ptr, cells.ptr, primitive.ptr, dims, 0, n, c, weight);
         check(cudaGetLastError(), "first RK2 flux");
         primitives(stage.ptr, a.midpoint);
         average_stage<<<blocks,128>>>(cells.ptr, stage.ptr, n, c.gas == GasKind3D::Adiabatic ? Components : Energy);
         check(cudaGetLastError(), "average RK2 stage");
     }
-    update<<<blocks,128>>>(cells.ptr, primitive.ptr, dims, 0, n, c, c.order == 2 ? 0.5*weight : weight);
+    update<<<blocks,128>>>(cells.ptr, cells.ptr, primitive.ptr, dims, 0, n, c, c.order == 2 ? 0.5*weight : weight);
     check(cudaGetLastError(), "final gas flux");
     if (c.gas == GasKind3D::Adiabatic) {
         primitives(cells.ptr, a.midpoint);
@@ -156,7 +156,7 @@ void cuda_add_fluxes(HydroSlabExchange::State* target, const HydroSlabExchange::
     DeviceCells cells(owned), states(padded);
     check(cudaMemcpy(cells.ptr, target+begin, owned*sizeof(State), cudaMemcpyHostToDevice), "upload gas");
     check(cudaMemcpy(states.ptr, primitive, padded*sizeof(State), cudaMemcpyHostToDevice), "upload primitives");
-    update<<<(owned+127)/128, 128>>>(cells.ptr, states.ptr, dims, begin, end, config, weight);
+    update<<<(owned+127)/128, 128>>>(cells.ptr, cells.ptr, states.ptr, dims, begin, end, config, weight);
     check(cudaGetLastError(), "launch gas update");
     check(cudaMemcpy(target+begin, cells.ptr, owned*sizeof(State), cudaMemcpyDeviceToHost), "download gas");
 }

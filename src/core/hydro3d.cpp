@@ -132,16 +132,20 @@ double pressure(const Cells& cells, std::size_t i, const PeriodicBlock& block,
     return std::max(u[Entropy] * std::pow(u[Density], gm1) * entropy_to_pressure, p_floor);
 }
 
+State primitive_at(const Cells& cells, std::size_t i, const PeriodicBlock& block,
+                   const HydroConfig3D& c, double entropy_to_pressure) {
+    const State& u = cells[i];
+    const double rho = u[Density];
+    return {rho, u[X] / rho, u[Y] / rho, u[Z] / rho,
+            pressure(cells, i, block, c, entropy_to_pressure), u[Entropy] / rho};
+}
+
 void primitives(Cells& cells, const PeriodicBlock& block, const HydroConfig3D& c,
                 double a, Cells& w) {
     if (c.gas == GasKind3D::Adiabatic && c.dual_energy) block.sync(cells, 1);
     const double entropy_to_pressure = std::pow(a, -3 * (c.gamma - 1));
-    for (std::size_t i = block.begin; i < block.end; ++i) {
-        const State& u = cells[i];
-        const double rho = u[Density];
-        w[i] = {rho, u[X] / rho, u[Y] / rho, u[Z] / rho,
-                pressure(cells, i, block, c, entropy_to_pressure), u[Entropy] / rho};
-    }
+    for (std::size_t i = block.begin; i < block.end; ++i)
+        w[i] = primitive_at(cells, i, block, c, entropy_to_pressure);
 }
 
 void add_fluxes(Cells& target, Cells& w, const PeriodicBlock& block,
@@ -243,11 +247,15 @@ double Hydro3D::timestep(const Grid3D& grid, double a, double hubble) const {
     const auto& c = config_;
     const PeriodicBlock block(grid, exchange_);
     Cells cells = load_cells(grid, c, block);
-    Cells w(cells.size());
-    primitives(cells, block, c, a, w);
+    // Only the maximum is needed for CFL. Avoid storing a second full state.
+    if (c.gas == GasKind3D::Adiabatic && c.dual_energy) block.sync(cells, 1);
+    const double entropy_to_pressure = std::pow(a, -3 * (c.gamma - 1));
     double max_speed = 0;
+#ifdef _OPENMP
+#pragma omp parallel for reduction(max:max_speed) schedule(static) if(block.end-block.begin >= 16384)
+#endif
     for (std::size_t i = block.begin; i < block.end; ++i) {
-        const State& cell = w[i];
+        const State cell = primitive_at(cells, i, block, c, entropy_to_pressure);
         const double sound = sound_speed(cell, c);
         double speed = 0;
         for (int axis = 0; axis < 3; ++axis) {
