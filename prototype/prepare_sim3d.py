@@ -9,10 +9,31 @@ from compare_sim3d import (CUBE_HEADER, A_INIT, FIELDS, SEED, T_INIT, Cosmology,
                            git_revision, initial_fields, internal_energy, sha256)
 
 
-def prepare(n, length, destination, *, omega_m=0.3175, sigma8=0.834):
+def matched_fields(n, base, length, cosmo):
+    """Sample the same periodic growing mode at cell centres on nested grids."""
+    from ics import LinearPower, gaussian_field, linear_velocity
+    from scipy.fft import irfftn
+
+    if base < 4 or base % 2 or n % base:
+        raise ValueError("use an even base grid and integer refinement")
+    source = gaussian_field(base, length, LinearPower(cosmo), A_INIT, SEED)
+    # gaussian_field zeros the Nyquist planes, so no mode has to be split.
+    k = np.rint(np.fft.fftfreq(base) * base).astype(int)
+    kz = np.arange(base // 2 + 1)
+    shift = np.pi * (1/n - 1/base)
+    phase = np.exp(1j * shift * (k[:, None, None] + k[None, :, None] + kz))
+    modes = np.zeros((n, n, n//2 + 1), dtype=complex)
+    modes[np.ix_(k % n, k % n, kz)] = source * phase * (n/base)**3
+    return modes, irfftn(modes), np.array(linear_velocity(modes, n, length, cosmo, A_INIT))
+
+
+def prepare(n, length, destination, *, omega_m=0.3175, sigma8=0.834, base=None):
     cosmo = Cosmology(omega_m=omega_m, sigma8=sigma8)
     gas = Gas("adiabatic")
-    modes, delta, velocity = initial_fields(n, length, cosmo)
+    if base is None:
+        modes, delta, velocity = initial_fields(n, length, cosmo)
+    else:
+        modes, delta, velocity = matched_fields(n, base, length, cosmo)
     del modes
     rho = 1 + delta
     rms = float(delta.std())
@@ -38,6 +59,8 @@ def prepare(n, length, destination, *, omega_m=0.3175, sigma8=0.834):
     metadata = dict(size=n, length=length, a_init=A_INIT, seed=SEED, temperature=T_INIT,
                     generator_revision=git_revision(), cosmology=vars(cosmo),
                     density_min=float(rho.min()), delta_rms=rms, sha256=hashes)
+    if base is not None:
+        metadata["mode_grid"] = base
     (destination / "initial.json").write_text(json.dumps(metadata, indent=2) + "\n")
 
 
