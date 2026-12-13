@@ -44,6 +44,7 @@ jobs:
         if: matrix.precision == 'double'
         run: |
           python3 -m pip install matplotlib
+          python3 prototype/test_resolution_series.py build/scienceviz_sim3d
           python3 prototype/gravity_reference.py build/reference.npz
           python3 prototype/check_cpp_growth.py build/reference.npz build/ch1_dust_growth
 

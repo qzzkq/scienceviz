@@ -1,0 +1,84 @@
+<!doctype html>
+<html lang="ru">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ScienceViz · Эволюция газа</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#10121a;color:#f7f3eb;font:16px/1.5 system-ui,sans-serif}
+main{width:min(94%,1500px);margin:4vh auto}header,.controls,.scale,figcaption{display:flex;align-items:center;justify-content:space-between;gap:14px;flex-wrap:wrap}
+h1{font-size:clamp(23px,3vw,40px);margin:8px 0;letter-spacing:-.03em}
+p,small,output{color:#bcc2d0}strong{color:#ffcb86;letter-spacing:.13em;font-size:13px}
+.controls{margin:24px 0;padding:16px;background:#1a1e2b;border-radius:12px}
+label{display:flex;align-items:center;gap:12px}input{accent-color:#ffc787;flex:1}
+select{font:inherit;background:#262b3a;color:inherit;border:1px solid #52586a;padding:5px 8px;border-radius:6px}
+#grids{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,290px),1fr));gap:18px}
+figure{margin:0;min-width:0}canvas{width:100%;display:block;cursor:crosshair;image-rendering:pixelated}
+figcaption{font-size:20px;margin:0 0 10px}output{font-variant-numeric:tabular-nums;font-size:15px}
+.scale{margin:22px auto 16px;justify-content:center;font-size:14px}
+#bar{width:min(44vw,420px);height:12px;border-radius:3px}p{font-size:14px}
+</style>
+<main>
+<header><div><strong>SCIENCEVIZ　/　ГАЗ</strong><h1>Эволюция плотности</h1></div><div id="box"></div></header>
+<div class="controls">
+<label style="flex:1;min-width:200px">Эпоха <input id="epoch" type="range" min="0" step="1"></label>
+<output id="time"></output>
+<label>Проекция <select id="plane"><option>XY</option><option>XZ</option><option>YZ</option></select></label>
+<label><input id="fixed" type="checkbox" checked>Одна шкала для всех эпох</label>
+</div>
+<section id="grids"></section>
+<div class="scale"><span id="low"></span><div id="bar"></div><span id="high"></span></div>
+<p id="info"></p>
+<p>Цвет показывает среднюю плотность вдоль луча в долях средней плотности куба. Шкала логарифмическая, крайние значения насыщены. Наведите курсор на карту для сравнения одной области на всех сетках.</p>
+</main>
+<script>
+const data=/*DATA*/null;
+const el=id=>document.getElementById(id);
+const {sizes,epochs,frames,palette,limits,length}=data;
+const slider=el('epoch');
+slider.max=slider.value=epochs.length-1;
+el('box').textContent='Куб '+length+' Мпк/h';
+el('bar').style.background='linear-gradient(to right,'+palette.map(rgb=>'rgb('+rgb.join(',')+')').join(',')+')';
+const cards=sizes.map(n=>{
+  const figure=document.createElement('figure');
+  figure.innerHTML='<figcaption>'+n+'³ <output></output></figcaption><canvas></canvas>';
+  el('grids').appendChild(figure);
+  const c=figure.querySelector('canvas');
+  c.width=c.height=n;
+  c.onpointermove=e=>{
+    const rect=c.getBoundingClientRect();
+    const u=(e.clientX-rect.left)/rect.width,v=(e.clientY-rect.top)/rect.height;
+    if(u<0||u>=1||v<0||v>=1)return;
+    for(const card of cards){
+      const size=card.canvas.width;
+      const value=card.values[Math.floor(v*size)*size+Math.floor(u*size)];
+      card.label.textContent='ρ / ρ̄ = '+(10**value).toFixed(4);
+    }
+    el('info').textContent=el('plane').value+' · '+(u*length).toFixed(1)+' × '+((1-v)*length).toFixed(1)+' Мпк/h';
+  };
+  return {canvas:c,label:figure.querySelector('output')};
+});
+function draw(){
+  const t=+slider.value, plane=el('plane').selectedIndex, a=epochs[t];
+  const limit=el('fixed').checked?Math.max(...limits):limits[t];
+  el('time').textContent='a = '+a+'　 z = '+(1/a-1).toFixed(2);
+  el('low').textContent=(10**(-limit)).toFixed(3);
+  el('high').textContent=(10**limit).toFixed(3);
+  el('info').textContent='Оси '+el('plane').value+' · ρ / ρ̄';
+  cards.forEach((card,j)=>{
+    const str=atob(frames[t][j][plane]);
+    const bytes=Uint8Array.from(str,c=>c.charCodeAt(0));
+    const values=card.values=new Float32Array(bytes.buffer);
+    const ctx=card.canvas.getContext('2d'), n=sizes[j], img=ctx.createImageData(n,n);
+    for(let i=0;i<values.length;i++){
+      const index=Math.max(0,Math.min(255,Math.round(127.5*(1+values[i]/limit))));
+      img.data.set(palette[index],4*i);
+      img.data[4*i+3]=255;
+    }
+    ctx.putImageData(img,0,0);
+    card.label.textContent='Δx = '+(length/n).toFixed(2)+' Мпк/h';
+  });
+}
+slider.oninput=el('plane').onchange=el('fixed').onchange=draw;
+draw();
+</script>
+</html>

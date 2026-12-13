@@ -2,6 +2,7 @@
 import argparse
 import csv
 import json
+import fcntl
 from pathlib import Path
 import subprocess
 import time
@@ -20,11 +21,14 @@ def validate(output, n, epochs):
         raise ValueError("incomplete trajectory")
     drift = max(abs(float(row["relative_mass_drift"])) for row in rows)
     for step, row in enumerate(rows):
-        if int(row["step"]) != step or not np.isfinite(float(row["relative_mass_drift"])):
+        values = [float(row[key]) for key in ("time", "a", "mass", "relative_mass_drift")]
+        if int(row["step"]) != step or not np.isfinite(values).all() or values[2] <= 0:
             raise ValueError("invalid mass history")
     if drift > 1e-5:
         raise ValueError(f"excessive mass drift {drift}")
-    for row, epoch in zip(snapshots, epochs):
+    for i, (row, epoch) in enumerate(zip(snapshots, epochs)):
+        if row["snapshot"] != f"density_{i:03}.f32":
+            raise ValueError("unexpected snapshot name")
         if not np.isclose(float(row["a"]), epoch, rtol=1e-9, atol=0):
             raise ValueError("wrong snapshot epoch")
         rho = read_field(output / row["snapshot"], n)
@@ -34,12 +38,18 @@ def validate(output, n, epochs):
 
 
 def run(solver, root, sizes, length, epochs, gpu):
+    root.mkdir(exist_ok=True, parents=True)
+    with (root / "series.lock").open("a") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        _run(solver, root, sizes, length, epochs, gpu)
+
+
+def _run(solver, root, sizes, length, epochs, gpu):
     if (len(sizes) < 2 or sizes[0] < 4 or sizes[0] % 2 or
             any(b != 2*a for a, b in zip(sizes, sizes[1:])) or
-            not np.isfinite(length) or length <= 0 or epochs[0] != A_INIT or
+            not np.isfinite(length) or length <= 0 or len(epochs) < 2 or epochs[0] != A_INIT or
             not np.isfinite(epochs).all() or min(np.diff(epochs)) <= 0):
         raise ValueError("expected nested grids and increasing epochs")
-    root.mkdir(exist_ok=True, parents=True)
     config = dict(sizes=sizes, length=length, epochs=epochs, gpu=gpu,
                   solver_sha256=sha256(solver), generator=sha256(Path(__file__).with_name("prepare_sim3d.py")))
     manifest = root / "series.json"
@@ -54,7 +64,9 @@ def run(solver, root, sizes, length, epochs, gpu):
         src = case / "initial"
         if not src.exists():
             print(f"{n}: generating input", flush=True)
-            prepare(n, length, src, base=sizes[0])
+            staging = case / f"generating-{time.time_ns()}"
+            prepare(n, length, staging, base=sizes[0])
+            staging.rename(src)
         meta = json.loads((src / "initial.json").read_text())
         if (meta["mode_grid"], meta["size"], meta["length"]) != (sizes[0], n, length):
             raise ValueError("wrong initial conditions")
