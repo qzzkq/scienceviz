@@ -1,0 +1,10 @@
+repeat,solver,wall_s
+1,fftw,3.66
+1,cg,5.95
+1,multigrid,4.25
+2,fftw,4.19
+2,cg,6.47
+2,multigrid,5.41
+3,fftw,4.05
+3,cg,8.27
+3,multigrid,5.84

@@ -5,7 +5,8 @@ build=$(realpath "${1:?build directory}")
 output=${2:?new output directory}
 placement=${3:?three-node hostfile or --local}
 launcher=${MPIEXEC:-mpiexec}
-initial=$(realpath runs/qzz29-32/initial)
+initial=$(realpath "${4:-runs/qzz29-32/initial}")
+target_a=${5:-0.03}
 declare -a launch=("$launcher")
 required=3
 if [[ $placement == --local ]]; then
@@ -35,7 +36,7 @@ run_solver() {
     local -a flags=()
     case $mode in cg) flags+=(--cg);; multigrid) flags+=(--multigrid);; esac
     "$@" "${launch[@]}" -n 3 "$build/scienceviz_mpi_sim3d" "$initial" "$run" \
-        25 0.3175 0.02 0.025 0.03 "${flags[@]}" "${solver_output_flag}"
+        25 0.3175 0.02 0.025 "$target_a" "${flags[@]}" "${solver_output_flag}"
 }
 solver_output_flag=--timings
 for rep in 0 1 2; do
@@ -45,26 +46,32 @@ for rep in 0 1 2; do
         run_solver "$mode" "$run" /usr/bin/time -f %e -o "$run.seconds" > "$run.log"
     done
 done
-python3 - "$output" <<'PY'
+python3 - "$output" "$target_a" <<'PY'
 import csv
+import math
 from pathlib import Path
 from statistics import median
 import sys
 root = Path(sys.argv[1])
 with (root/'summary.csv').open('w') as stream:
-    writer = csv.writer(stream)
+    writer = csv.writer(stream, lineterminator="\n")
     writer.writerow(['solver','median_wall_s','max_relative_mass_drift','steps'])
     for solver in ('fftw','cg','multigrid'):
         times, drift = [], 0.0
+        steps = None
         for rep in range(3):
             run = root / f'{solver}-{rep}'
             times.append(float(run.with_suffix('.seconds').read_text()))
             with (run/'mass.csv').open() as log:
                 rows = list(csv.DictReader(log))
-            if int(rows[-1]['step']) != 42 or abs(float(rows[-1]['a'])-0.03) > 1e-14:
+            last_step = int(rows[-1]['step'])
+            if last_step <= 0 or not math.isclose(float(rows[-1]['a']), float(sys.argv[2]), rel_tol=1e-13):
                 raise RuntimeError(f'Incomplete trajectory in {run}')
+            if steps is not None and steps != last_step:
+                raise RuntimeError(f'Inconsistent repeat in {run}')
+            steps = last_step
             drift = max(drift, *(abs(float(r['relative_mass_drift'])) for r in rows))
-        writer.writerow([solver,median(times),drift,42])
+        writer.writerow([solver,median(times),drift,steps])
 PY
 # Checkpoint I/O is outside the wall-time measurements.
 mkdir "$output/accuracy"
@@ -72,4 +79,4 @@ solver_output_flag=--checkpoint
 for mode in "${modes[@]}"; do
     run_solver "$mode" "$output/accuracy/$mode" > "$output/accuracy/$mode.log"
 done
-python3 runs/mpi-nodes/compare_fields.py "$output/accuracy" > "$output/field-errors.csv"
+python3 runs/mpi-nodes/compare_fields.py "$output/accuracy" "$target_a" > "$output/field-errors.csv"

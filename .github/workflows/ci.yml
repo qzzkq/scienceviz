@@ -42,11 +42,11 @@ jobs:
         build_type: [Debug, Release]
     steps:
       - uses: actions/checkout@v4
-      - name: Install MPI
-        run: sudo apt-get update && sudo apt-get install -y mpich libmpich-dev
+      - name: Install MPI and FFTW
+        run: sudo apt-get update && sudo apt-get install -y mpich libmpich-dev libfftw3-dev
       - name: Configure
         run: >-
-          cmake -S . -B build-mpi -DSV_ENABLE_MPI=ON
+          cmake -S . -B build-mpi -DSV_ENABLE_MPI=ON -DSCIENCEVIZ_BUILD_SIM3D=ON
           -DCMAKE_BUILD_TYPE=${{ matrix.build_type }}
           -DMPI_CXX_COMPILER=/usr/bin/mpicxx.mpich
           -DMPIEXEC_EXECUTABLE=/usr/bin/mpiexec.mpich

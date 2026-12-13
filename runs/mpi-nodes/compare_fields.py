@@ -8,16 +8,17 @@ import sys
 FIELDS = ("rho", "mom_x", "mom_y", "mom_z", "energy", "entropy", "phi")
 
 
-def checkpoint(root, solver, mode):
+def checkpoint(root, solver, mode, target_a):
     run = root / solver
     with (run / "mass.csv").open() as stream:
         last = list(csv.DictReader(stream))[-1]
-    if int(last["step"]) != 42 or not math.isclose(float(last["a"]), 0.03, rel_tol=1e-13):
+    step = int(last["step"])
+    if step <= 0 or not math.isclose(float(last["a"]), target_a, rel_tol=1e-13):
         raise ValueError(f"{run}: incomplete trajectory")
-    path = run / "checkpoint-42"
+    path = run / f"checkpoint-{step}"
     state = (path / "state").read_text().split()
     if (len(state) != 10 or state[0] != "SVZ_MPI_CHECKPOINT_1" or int(state[4]) != mode
-            or int(state[1]) != 32 or int(state[7]) != 42 or float(state[6]) != float(last["time"])):
+            or int(state[1]) <= 0 or int(state[7]) != step or float(state[6]) != float(last["time"])):
         raise ValueError(f"{path}: inconsistent checkpoint")
     return path, (int(state[1]), *(float(state[k]) for k in (2, 3, 5, 6)))
 
@@ -32,11 +33,11 @@ def values(path, n):
     return data
 
 
-def compare(root):
-    reference, metadata = checkpoint(root, "fftw", 0)
+def compare(root, target_a=0.03):
+    reference, metadata = checkpoint(root, "fftw", 0, target_a)
     rows = []
     for mode, solver in enumerate(("cg", "multigrid"), 1):
-        path, candidate = checkpoint(root, solver, mode)
+        path, candidate = checkpoint(root, solver, mode, target_a)
         if candidate != metadata:
             raise ValueError(f"{path}: grid, cosmology, mass or epoch differs from reference")
         for field in FIELDS:
@@ -52,4 +53,4 @@ def compare(root):
 
 
 if __name__ == "__main__":
-    compare(Path(sys.argv[1]))
+    compare(Path(sys.argv[1]), float(sys.argv[2]) if len(sys.argv) > 2 else 0.03)
