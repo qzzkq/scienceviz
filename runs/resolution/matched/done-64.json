@@ -1,0 +1,13 @@
+{
+  "steps": 396,
+  "drift": 2.079843852758636e-09,
+  "seconds": 30.51814369499334,
+  "sha256": {
+    "density_002.f32": "b634deead614dc7b7aadcadbb0fb9d4e78f53cec29d6aca0f0f13cbfbf201b12",
+    "density_003.f32": "2a83f25c6c99a734b68bc17a6ee483d52c1556d2498d41c2dc56215c75b6d7a6",
+    "mass.csv": "65aff77e7ba4042c494008f81dc6fae8840b33fe98e752f73ce0d618cd61abfb",
+    "density_004.f32": "66b48bb39420e5043a4385181ae92908bacec292376311b7b0118b552e48ae7c",
+    "density_001.f32": "20485d389521f8010d650dec0b2c3b81586bcae145082da8ef50ce2e77819b04",
+    "density_000.f32": "e1e6a9a57f684cb98d9ebfbed6358db3d89d0af513c38eca499374322675fcdf"
+  }
+}

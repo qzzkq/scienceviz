@@ -1,0 +1,27 @@
+{
+  "size": 256,
+  "length": 256.0,
+  "a_init": 0.02,
+  "seed": 42,
+  "temperature": 100.0,
+  "generator_revision": "4152048f4aa68e3a8815b8070c8016baabbeff3a",
+  "cosmology": {
+    "omega_m": 0.3175,
+    "omega_l": 0.6825,
+    "h": 0.6711,
+    "omega_b": 0.049,
+    "n_s": 0.9624,
+    "sigma8": 0.834
+  },
+  "density_min": 0.7483321166127028,
+  "delta_rms": 0.047501695928416285,
+  "sha256": {
+    "energy.f32": "518b8bba76dcfe7eb4db301ac174a32d4744991cef20db47f4f3205846db55af",
+    "entropy.f32": "e3bb01a791f8cd137e3b6f2a328dfc7a353ec5a2415de645f55949fba5d43a41",
+    "mom_x.f32": "4e5e0c91fc7979228287b4aef2244105d16b70832024730de961cad93bd299f2",
+    "mom_y.f32": "9c9f776e3ac8557991f69aca03e2ee330564aeb74bf071753be1575a226e0273",
+    "mom_z.f32": "5d80c548b30e989f7f7afe0b51139c9569fc3b89d35f414e79f4d040c4b9ac3e",
+    "rho.f32": "c9bdf055fd3e2c0d5b0b90b66a855455e4e9180fbdf111a7819c0cd5218cefaa"
+  },
+  "mode_grid": 64
+}

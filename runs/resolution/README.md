@@ -123,3 +123,5 @@ build-double/scienceviz_sim3d out/matched/64/initial out/double64 256 0.3175 0.0
 python3 prototype/compare_trajectories.py out/matched/64/result out/cpu64 64
 python3 prototype/compare_trajectories.py out/cpu64 out/double64 64
 ```
+
+[Результаты длительной серии до a = 1](matched/README.md)

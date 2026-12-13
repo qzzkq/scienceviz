@@ -1,0 +1,21 @@
+{
+  "config": {
+    "sizes": [
+      64,
+      128,
+      256
+    ],
+    "length": 256.0,
+    "epochs": [
+      0.02,
+      0.1,
+      0.25,
+      0.5,
+      1.0
+    ],
+    "gpu": true,
+    "solver_sha256": "20f90e30cd6586dc436eb733d3db7dfaf74dd71b175bd37c632df77a3ad17a92",
+    "generator": "eb5df1d869f1a29d03a4899f4677f547a7af8a9ebda3b7ee587850009fb5fab3"
+  },
+  "revision": "7fe0c103cce8a76bd164861856a7d3eaca163930"
+}
