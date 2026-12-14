@@ -7,6 +7,8 @@ placement=${3:?three-node hostfile or --local}
 launcher=${MPIEXEC:-mpiexec}
 initial=$(realpath "${4:-runs/qzz29-32/initial}")
 target_a=${5:-0.03}
+parameters=$(python3 runs/mpi-nodes/initial_parameters.py "$initial" "$target_a")
+read -r -a simulation <<< "$parameters"
 declare -a launch=("$launcher")
 required=3
 if [[ $placement == --local ]]; then
@@ -16,6 +18,7 @@ else
 fi
 mkdir "$output"
 output=$(realpath "$output")
+printf '%s\n' "$parameters" > "$output/solver-args.txt"
 export OMP_NUM_THREADS=1
 "${launch[@]}" -n 3 "$build/mpi_hello" --min-hosts "$required" > "$output/placement.log"
 "${launch[@]}" -n 2 "$build/mpi_hello" --min-hosts "$((required < 2 ? 1 : 2))" > "$output/pair.log"
@@ -36,7 +39,7 @@ run_solver() {
     local -a flags=()
     case $mode in cg) flags+=(--cg);; multigrid) flags+=(--multigrid);; esac
     "$@" "${launch[@]}" -n 3 "$build/scienceviz_mpi_sim3d" "$initial" "$run" \
-        25 0.3175 0.02 0.025 "$target_a" "${flags[@]}" "${solver_output_flag}"
+        "${simulation[@]}" "${flags[@]}" "${solver_output_flag}"
 }
 solver_output_flag=--timings
 for rep in 0 1 2; do
