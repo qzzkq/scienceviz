@@ -7,6 +7,7 @@
 #include <chrono>
 #include <iomanip>
 #include <iostream>
+#include <limits>
 #include <stdexcept>
 #include <string>
 
@@ -204,6 +205,54 @@ Grid3D wave_grid(int n) {
     return grid;
 }
 
+// Delay both RK2 z transfers until the x/y fluxes have been applied.
+// Poison the ghost planes so a premature z read cannot silently pass.
+void test_deferred_flux_exchange() {
+    struct PeriodicExchange final : svcore::HydroSlabExchange {
+        mutable bool pending = false;
+        mutable int completed = 0;
+
+        void exchange(State* first, std::size_t plane, int nz, int depth) const override {
+            require(!pending, "unfinished z exchange");
+            auto* end = first + plane * nz;
+            if (depth == 1) {
+                std::copy_n(first, plane, end);
+                std::copy_n(end - plane, plane, first - plane);
+            } else {
+                require(depth == 2, "unexpected halo depth");
+                pending = true;
+                State invalid{};
+                invalid.fill(std::numeric_limits<double>::quiet_NaN());
+                std::fill_n(first - 2 * plane, 2 * plane, invalid);
+                std::fill_n(end, 2 * plane, invalid);
+            }
+        }
+
+        void finish_flux_exchange(State* first, std::size_t plane, int nz) const override {
+            require(pending, "z exchange was already complete");
+            auto* end = first + plane * nz;
+            std::copy_n(first, 2 * plane, end);
+            std::copy_n(end - 2 * plane, 2 * plane, first - 2 * plane);
+            pending = false;
+            ++completed;
+        }
+
+        void refresh_gas_halo(Grid3D& grid) const override {
+            for (auto field : kFields) grid.fill_halo_periodic(field);
+        }
+    } exchange;
+
+    auto reference = wave_grid(12);
+    auto slab = reference;
+    Hydro3D().step(reference, 0.05);
+    Hydro3D({}, &exchange).step(slab, 0.05);
+    require(!exchange.pending && exchange.completed == 2, "both RK2 exchanges must complete");
+    for (auto field : kFields)
+        for (std::size_t i = 0; i < slab.total_count(); ++i)
+            require(std::abs(slab.data(field)[i] - reference.data(field)[i]) <= 1e-6,
+                    "delayed z exchange changed the solution");
+}
+
 void compare_cuda_step() {
     for (auto gas : {GasKind3D::Dust, GasKind3D::Isothermal, GasKind3D::Adiabatic}) {
         for (int order : {1, 2}) {
@@ -255,6 +304,7 @@ int main(int argc, char** argv) {
             test_sod();
             test_uniform_expansion();
             test_dust_and_isothermal();
+            test_deferred_flux_exchange();
         }
     } catch (const std::exception& e) {
         std::cerr << e.what() << '\n';

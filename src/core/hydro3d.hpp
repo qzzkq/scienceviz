@@ -39,6 +39,9 @@ public:
     using State = std::array<double, 6>;
     virtual ~HydroSlabExchange() = default;
     virtual void exchange(State* first_owned, std::size_t plane, int nz, int depth) const = 0;
+    // An asynchronous exchange of primitive variables may defer the z halo
+    // until this call. Synchronous exchanges have nothing left to do.
+    virtual void finish_flux_exchange(State*, std::size_t, int) const {}
     virtual void refresh_gas_halo(Grid3D& grid) const = 0;
 };
 
