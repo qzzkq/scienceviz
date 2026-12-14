@@ -195,6 +195,8 @@ endif()
 
 find_package(Python3 COMPONENTS Interpreter QUIET)
 if(Python3_Interpreter_FOUND)
+    add_test(NAME hydro_balance COMMAND ${Python3_EXECUTABLE} -B
+        ${CMAKE_SOURCE_DIR}/tests/test_hydro_balance.py)
     if(TARGET scienceviz_mpi_sim3d)
         add_test(NAME mpi_restart_3 COMMAND ${Python3_EXECUTABLE}
             ${CMAKE_SOURCE_DIR}/tests/test_mpi_restart.py

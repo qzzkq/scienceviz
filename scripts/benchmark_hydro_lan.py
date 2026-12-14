@@ -19,6 +19,8 @@ import time
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import closing
 
+import hydro_balance as balance
+
 ROOT = Path(__file__).resolve().parents[1]
 MANIFEST = ROOT / "docs/results/2026-12-11/cpp-256-initial.json"
 FIELDS = ("rho", "mom_x", "mom_y", "mom_z", "energy", "entropy")
@@ -68,7 +70,8 @@ def load(path, compiler_dir):
 
 def source_hash():
     digest = hashlib.sha256()
-    for path in [Path(__file__), MANIFEST, *(ROOT / name for name in SOURCES + HEADERS)]:
+    paths = [Path(__file__), Path(balance.__file__), MANIFEST]
+    for path in paths + [ROOT / name for name in SOURCES + HEADERS]:
         digest.update(path.read_bytes().replace(b"\r\n", b"\n"))
     return digest.hexdigest()
 
@@ -158,8 +161,8 @@ def exchange_callback(sock, pool, errors):
     return exchange
 
 
-def measure(dll, sock, side, threads, steps, cases, ref):
-    results = dict(ref, threads=threads)
+def measure(dll, sock, side, threads, steps, cases):
+    results = {}
     errors = []
     with ThreadPoolExecutor(max_workers=2) as pool:
         transfer = exchange_callback(sock, pool, errors)
@@ -226,10 +229,65 @@ def connect(args):
         raise TimeoutError("PC did not connect")
 
 
+def run_series(dll, sock, side, threads, steps, ref, args):
+    local = args.side == "selftest"
+
+    def peers(own):
+        other = packet(sock, own)
+        return (own, other) if side == "laptop" else (other, own)
+
+    left, right = peers(dict(ref, threads=threads))
+    solo = []
+    for peer in (left, right):
+        times = peer["solo_ms"]
+        if len(times) != steps or any(not math.isfinite(t) or t <= 0 for t in times):
+            raise ValueError("Invalid reference timings")
+        solo.append(median(times))
+    summary = {}
+    grid = {"summary": summary, "laptop": left, "pc": right}
+
+    def run(cases):
+        # Confirm the layout before either side enters the native halo exchange.
+        splits = [cut for _, cut, _ in cases]
+        if packet(sock, splits) != splits:
+            raise ValueError("Different slab layouts on the two hosts")
+        x, y = peers(measure(dll, sock, side, threads, steps, cases))
+        left.update(x)
+        right.update(y)
+        summary.update(summarize(left, right, cases, local))
+        return all(summary[name]["ok"] for name, _, _ in cases)
+
+    if not args.auto_balance:
+        cases = BALANCE if args.balance else BASELINE
+        if args.split is not None:
+            cases = [("fixed", args.split, True)]
+        ok = run(cases)
+        return grid, ok
+
+    grid["auto_balance"] = {"use": "invalid"}
+    first, other = balance.allocate_planes(N, solo)
+    if not run([("initial", first, True)]):
+        return grid, False
+    costs = [balance.compute_cost(left["initial"], first),
+             balance.compute_cost(right["initial"], other)]
+    refined = balance.allocate_planes(N, costs)[0]
+    cuts = balance.nearby_cuts(N, first, refined)
+    trials = [(f"trial_{i}", cut, True) for i, cut in enumerate(cuts, 1)]
+    if trials and not run(trials):
+        return grid, False
+    names = ["initial"] + [name for name, _, _ in trials]
+    winner = min(names, key=lambda name: summary[name]["median_pair_ms"])
+    best = summary[winner]
+    ok = run([("confirmation", best["planes"][0], True)])
+    decision = balance.recommendation(best, summary["confirmation"], solo, local)
+    grid["auto_balance"] = dict(decision, winner=winner, compute_ms_per_plane=costs,
+                                estimated_planes=[refined, N - refined])
+    return grid, ok
+
+
 def execute(args, path, compiler_dir):
     dll = load(path, compiler_dir)
     manifest = json.loads(MANIFEST.read_text(encoding="utf8"))
-    cases = BALANCE if args.balance else BASELINE
     digest = source_hash()
     local = args.side == "selftest"
     steps = 1 if local else STEPS
@@ -240,36 +298,35 @@ def execute(args, path, compiler_dir):
         with ThreadPoolExecutor(max_workers=2) as workers, a, b:
             a.settimeout(300)
             b.settimeout(300)
-            job = workers.submit(measure, dll, b, "pc", threads, steps, cases, ref)
-            left = measure(dll, a, "laptop", threads, steps, cases, ref)
-            right = job.result()
+            job = workers.submit(run_series, dll, b, "pc", threads, steps, ref, args)
+            grid, ok = run_series(dll, a, "laptop", threads, steps, ref, args)
+            if job.result() != (grid, ok):
+                raise RuntimeError("The two workers disagree on the result")
     else:
         other = "pc" if args.side == "laptop" else "laptop"
         with closing(connect(args)) as sock:
             sock.settimeout(300)
             sock.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
-            hello = [args.side, digest, args.balance]
-            if packet(sock, hello) != [other, digest, args.balance]:
+            mode = [digest, args.balance, args.auto_balance, args.split]
+            if packet(sock, [args.side, *mode]) != [other, *mode]:
                 raise ValueError("Use the same source files and test series on both machines")
             ref = prepare(dll, args, manifest, steps, sock)
-            own = measure(dll, sock, args.side, args.threads, steps, cases, ref)
-            pair = {args.side: own, other: packet(sock, own)}
-            left, right = pair["laptop"], pair["pc"]
-    summary = summarize(left, right, cases, local)
+            grid, ok = run_series(dll, sock, args.side, args.threads, steps, ref, args)
     report = {
         "type": "local socketpair" if local else "LAN TCP + OpenMP",
         "source_sha256": digest, "fields_sha256": manifest["sha256"],
         "scale_factor": manifest["a_init"], "dt": 5e-5, "seed": manifest["seed"],
         "temperature_K": manifest["temperature"], "length_mpc_h": manifest["length"],
         "warmup": 1, "measured_steps": steps,
-        "grids": {str(N): {"summary": summary, "laptop": left, "pc": right}},
-        "ok": all(summary[name]["ok"] for name, _, _ in cases),
+        "grids": {str(N): grid}, "ok": ok,
     }
     text = json.dumps(report, indent=2, allow_nan=False)
     if args.out:
         with args.out.open("x", encoding="utf8") as f:
             f.write(text + "\n")
-    print(json.dumps(summary, indent=2, allow_nan=False))
+    print(json.dumps(grid["summary"], indent=2, allow_nan=False))
+    if args.auto_balance:
+        print("auto_balance", json.dumps(grid["auto_balance"], indent=2, allow_nan=False))
     if not report["ok"]:
         raise SystemExit("Field error or mass drift exceeded tolerance")
     print("PASS", report["type"])
@@ -280,7 +337,10 @@ def main():
     parser.add_argument("side", choices=["laptop", "pc", "selftest"])
     parser.add_argument("--initial", type=Path)
     parser.add_argument("--out", type=Path)
-    parser.add_argument("--balance", action="store_true", help="vary z split with overlap enabled")
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--balance", action="store_true", help="repeat the fixed split series")
+    mode.add_argument("--auto-balance", action="store_true", help="time and confirm a split for this pair")
+    mode.add_argument("--split", type=int, help="repeat one split, in planes on the first host")
     parser.add_argument("--threads", type=int)
     parser.add_argument("--cxx", default="g++")
     parser.add_argument("--laptop-ip")
@@ -301,8 +361,15 @@ def main():
                 parser.error("use the specific private IPv4 address of each machine")
     if args.out and (args.out.exists() or not args.out.parent.is_dir()):
         parser.error("choose a new output file in an existing directory")
+    if args.split is not None and not balance.MIN_PLANES <= args.split <= N - balance.MIN_PLANES:
+        parser.error("both hosts need at least three planes")
     if args.threads is None:
-        args.threads = 11 if args.side == "pc" else 10
+        if args.auto_balance or args.split is not None:
+            args.threads = os.cpu_count() or 1
+            if hasattr(os, "sched_getaffinity"):
+                args.threads = len(os.sched_getaffinity(0))
+        else:
+            args.threads = 11 if args.side == "pc" else 10
     if args.threads < 1 or args.wait < 1 or not 1 <= args.port <= 65535:
         parser.error("invalid thread count, timeout or port")
     os.environ["OMP_DYNAMIC"] = "FALSE"
