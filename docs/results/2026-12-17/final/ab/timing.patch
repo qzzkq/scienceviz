@@ -1,0 +1,31 @@
+--- a/core/hydro3d.cpp
++++ b/core/hydro3d.cpp
+@@ -9,2 +9,3 @@
+ #include <cmath>
++#include <omp.h>
+ #include <limits>
+@@ -15,2 +16,4 @@
+ namespace svcore {
++double primitive_seconds = 0;
++double thermal_seconds = 0;
+ namespace {
+@@ -83,3 +86,4 @@
+     const double entropy_to_pressure = std::pow(a, -3 * (c.gamma - 1));
+-#ifdef _OPENMP
++    const auto stamp = omp_get_wtime();
++#if defined(PARALLEL_THERMODYNAMICS)
+ #pragma omp parallel for schedule(static) if(block.end-block.begin >= 16384)
+@@ -88,2 +92,3 @@
+         w[i] = primitive_at(cells, i, block, c, entropy_to_pressure);
++    primitive_seconds += omp_get_wtime() - stamp;
+ }
+@@ -254,3 +259,4 @@
+         const double a_power = std::pow(a.midpoint, 3 * gm1);
+-#ifdef _OPENMP
++        const auto stamp = omp_get_wtime();
++#if defined(PARALLEL_THERMODYNAMICS)
+ #pragma omp parallel for schedule(static) if(block.end-block.begin >= 16384)
+@@ -259,2 +265,3 @@
+             set_thermal_state(cells[i], w[i][Pressure], a_power, gm1);
++        thermal_seconds += omp_get_wtime() - stamp;
+     }

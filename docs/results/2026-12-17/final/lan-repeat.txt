@@ -1,0 +1,87 @@
+Six inputs verified. Computing reference...
+initial: 146/110 planes
+trial_1: 132/124 planes
+trial_2: 154/102 planes
+confirmation: 132/124 planes
+{
+  "solo_laptop_ms": 2956.961464,
+  "solo_pc_ms": 3943.3222,
+  "initial": {
+    "planes": [
+      146,
+      110
+    ],
+    "median_pair_ms": 2123.851727,
+    "mean_series_ms": 2144.7222765714287,
+    "bytes_each_way": 22218240,
+    "rounds": 5,
+    "mass_drift": 3.076650045841234e-12,
+    "own_max_abs": 0.0,
+    "halo_max_abs": 0.0,
+    "ok": true,
+    "speedup_vs_best_solo": 1.3922636059800608
+  },
+  "trial_1": {
+    "planes": [
+      132,
+      124
+    ],
+    "median_pair_ms": 2113.8102,
+    "mean_series_ms": 2091.561338142857,
+    "bytes_each_way": 22218240,
+    "rounds": 5,
+    "mass_drift": 3.076650045841234e-12,
+    "own_max_abs": 0.0,
+    "halo_max_abs": 0.0,
+    "ok": true,
+    "speedup_vs_best_solo": 1.3988774696990298
+  },
+  "trial_2": {
+    "planes": [
+      154,
+      102
+    ],
+    "median_pair_ms": 2275.193511,
+    "mean_series_ms": 2294.776565714286,
+    "bytes_each_way": 22218240,
+    "rounds": 5,
+    "mass_drift": 3.076650045841234e-12,
+    "own_max_abs": 0.0,
+    "halo_max_abs": 0.0,
+    "ok": true,
+    "speedup_vs_best_solo": 1.2996527327033152
+  },
+  "confirmation": {
+    "planes": [
+      132,
+      124
+    ],
+    "median_pair_ms": 2138.264398,
+    "mean_series_ms": 2114.8941297142856,
+    "bytes_each_way": 22218240,
+    "rounds": 5,
+    "mass_drift": 3.076650045841234e-12,
+    "own_max_abs": 0.0,
+    "halo_max_abs": 0.0,
+    "ok": true,
+    "speedup_vs_best_solo": 1.382879248593279
+  }
+}
+auto_balance {
+  "planes": [
+    132,
+    124
+  ],
+  "use": "pair",
+  "conservative_speedup": 1.382879248593279,
+  "winner": "trial_1",
+  "compute_ms_per_plane": [
+    11.158335684931508,
+    14.091514545454546
+  ],
+  "estimated_planes": [
+    143,
+    113
+  ]
+}
+PASS LAN TCP + OpenMP

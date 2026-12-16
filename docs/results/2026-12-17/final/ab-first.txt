@@ -1,0 +1,33 @@
+Six initial fields verified, GCC 7.2.0
+original 0/3  11.463 s  primitives 7.029 s  thermal 1.660 s
+original 1/3  11.350 s  primitives 7.007 s  thermal 1.660 s
+original 2/3  11.417 s  primitives 7.019 s  thermal 1.660 s
+original 3/3  11.336 s  primitives 7.003 s  thermal 1.661 s
+parallel 0/3  3.719 s  primitives 0.819 s  thermal 0.189 s
+parallel 1/3  3.678 s  primitives 0.819 s  thermal 0.188 s
+parallel 2/3  3.672 s  primitives 0.810 s  thermal 0.181 s
+parallel 3/3  3.719 s  primitives 0.821 s  thermal 0.179 s
+parallel 0/3  3.679 s  primitives 0.819 s  thermal 0.179 s
+parallel 1/3  3.710 s  primitives 0.813 s  thermal 0.185 s
+parallel 2/3  3.774 s  primitives 0.831 s  thermal 0.185 s
+parallel 3/3  3.666 s  primitives 0.814 s  thermal 0.180 s
+original 0/3  11.251 s  primitives 6.992 s  thermal 1.661 s
+original 1/3  11.277 s  primitives 6.984 s  thermal 1.671 s
+original 2/3  11.329 s  primitives 6.998 s  thermal 1.663 s
+original 3/3  11.297 s  primitives 7.003 s  thermal 1.670 s
+{
+  "original": {
+    "seconds": 11.332499981,
+    "primitive_s": 7.003000259,
+    "thermal_s": 1.661999941,
+    "two_loops_s": 8.6655000445
+  },
+  "parallel": {
+    "seconds": 3.6940000055,
+    "primitive_s": 0.8164999485,
+    "thermal_s": 0.1829999685,
+    "two_loops_s": 0.998999953
+  },
+  "speedup": 3.0678126594821413
+}
+PASS: six fields and halos are byte-identical across four runs

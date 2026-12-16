@@ -1,0 +1,17 @@
+GCC 7.2.0, physics b5b8cc4e657d4dc7fc135901686ad955b02bab11, OMP_NUM_THREADS=11, OMP_DYNAMIC=FALSE
+Testing physics using tests/test_hydro3d.cpp and src/core/sim1d.cpp from physics. Flags -std=c++17 -O3 -DNDEBUG -fopenmp -march=native -ffp-contract=off
+Sod x transverse=1 steps=104 max_abs(rho,mom,E)=1.71153e-007,2.26819e-007,8.43469e-007 rel_mass=1.32455e-008
+Sod x transverse=3 steps=225 max_abs(rho,mom,E)=2.76936e-007,1.74472e-007,5.32051e-007 rel_mass=5.85009e-008
+Sod y transverse=1 steps=104 max_abs(rho,mom,E)=1.71153e-007,2.26819e-007,8.43469e-007 rel_mass=1.32455e-008
+Sod y transverse=3 steps=225 max_abs(rho,mom,E)=2.76936e-007,1.74472e-007,5.32051e-007 rel_mass=5.85009e-008
+Sod z transverse=1 steps=104 max_abs(rho,mom,E)=1.71153e-007,2.26819e-007,8.43469e-007 rel_mass=1.32455e-008
+Sod z transverse=3 steps=225 max_abs(rho,mom,E)=2.76936e-007,1.74472e-007,5.32051e-007 rel_mass=5.85009e-008
+PASS physics (exit 0)
+Testing hydro-openmp-256 using tests/test_hydro3d.cpp and src/core/sim1d.cpp from physics. Flags -std=c++17 -O3 -DNDEBUG -fopenmp -march=native -ffp-contract=off
+Sod x transverse=1 steps=104 max_abs(rho,mom,E)=1.71153e-007,2.26819e-007,8.43469e-007 rel_mass=1.32455e-008
+Sod x transverse=3 steps=225 max_abs(rho,mom,E)=2.76936e-007,1.74472e-007,5.32051e-007 rel_mass=5.85009e-008
+Sod y transverse=1 steps=104 max_abs(rho,mom,E)=1.71153e-007,2.26819e-007,8.43469e-007 rel_mass=1.32455e-008
+Sod y transverse=3 steps=225 max_abs(rho,mom,E)=2.76936e-007,1.74472e-007,5.32051e-007 rel_mass=5.85009e-008
+Sod z transverse=1 steps=104 max_abs(rho,mom,E)=1.71153e-007,2.26819e-007,8.43469e-007 rel_mass=1.32455e-008
+Sod z transverse=3 steps=225 max_abs(rho,mom,E)=2.76936e-007,1.74472e-007,5.32051e-007 rel_mass=5.85009e-008
+PASS hydro-openmp-256 (exit 0)
