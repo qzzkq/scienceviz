@@ -1,0 +1,160 @@
+{
+  "gcc": "15.2.0",
+  "flags": [
+    "-std=c++17",
+    "-O3",
+    "-DNDEBUG",
+    "-fopenmp",
+    "-march=native",
+    "-ffp-contract=off",
+    "-I."
+  ],
+  "threads": 10,
+  "steps": 3,
+  "grid": 256,
+  "a": 0.02,
+  "dt": 5e-05,
+  "warmup": 1,
+  "initial_sha256": {
+    "energy.f32": "6f102b0fa7283f8e72a7e92b8898701f42451274371b86d6b6406198c46fbb2d",
+    "entropy.f32": "cbb4f4f88a83258f90a50242df0f2c05588599fd9b1922272579a66f244509a9",
+    "mom_x.f32": "4b3237a338b4f79e3870e4ed9283b7a46dd60a783ecb50ff1fbe7d3e4cce195d",
+    "mom_y.f32": "9556435bd1b5da492dca759975d0d7cac751d2fc41faf56cb836cff4303a2e7d",
+    "mom_z.f32": "c6350da30ba7e0f45fac003939146c0a0e8a6d878a040ab216784fc1ccec8013",
+    "rho.f32": "c7b1aa8e9ba17990c94de97066024ad42eff7cba8c85b105ef24cc596558e494"
+  },
+  "summary": {
+    "original": {
+      "seconds": 4.147649550000001,
+      "primitive_s": 1.0748592525,
+      "thermal_s": 0.18617502349999998,
+      "two_loops_s": 1.262161375
+    },
+    "parallel": {
+      "seconds": 3.2432154979999996,
+      "primitive_s": 0.2995859225,
+      "thermal_s": 0.061595545,
+      "two_loops_s": 0.3599458455
+    },
+    "speedup": 1.2788695517019266
+  },
+  "runs": [
+    {
+      "variant": "original",
+      "steps": [
+        {
+          "seconds": 4.143123735,
+          "primitive_s": 1.074358151,
+          "thermal_s": 0.187672487
+        },
+        {
+          "seconds": 4.181159152,
+          "primitive_s": 1.114586624,
+          "thermal_s": 0.184999994
+        },
+        {
+          "seconds": 4.148112911,
+          "primitive_s": 1.072426661,
+          "thermal_s": 0.185769775
+        }
+      ],
+      "drift": 3.783640067922533e-12,
+      "field_and_halo_sha256": {
+        "rho": "78789da34c10bd923f9c8adaa90d5e612c7445f8be49128d467833b358b02bd7",
+        "mom_x": "50c60638d9a3350a3c8348cd859156ef3a3c2abd6769b8d9ce1469927657d4db",
+        "mom_y": "d203a2ec6062b5281751ca9a226a9173dce412b8e09bc32a690ea8167a545b89",
+        "mom_z": "d3d41798eb2439f5d4dceb716aa7fb05704bfab45014dcc70e3d7c31c65ae977",
+        "energy": "a8895f790dd2fd5b9d40b2cb8e99b32f5ebd4f06672a62243cc15696b71ceaa4",
+        "entropy": "d3f35c4f923303db78011dc6b8df1930fff45e701cfbbb029de0937529efec5c"
+      }
+    },
+    {
+      "variant": "parallel",
+      "steps": [
+        {
+          "seconds": 3.275262394,
+          "primitive_s": 0.318222595,
+          "thermal_s": 0.064152702
+        },
+        {
+          "seconds": 3.477103169,
+          "primitive_s": 0.338247643,
+          "thermal_s": 0.062163597
+        },
+        {
+          "seconds": 3.191006889,
+          "primitive_s": 0.30024697,
+          "thermal_s": 0.061948681
+        }
+      ],
+      "drift": 3.783640067922533e-12,
+      "field_and_halo_sha256": {
+        "rho": "78789da34c10bd923f9c8adaa90d5e612c7445f8be49128d467833b358b02bd7",
+        "mom_x": "50c60638d9a3350a3c8348cd859156ef3a3c2abd6769b8d9ce1469927657d4db",
+        "mom_y": "d203a2ec6062b5281751ca9a226a9173dce412b8e09bc32a690ea8167a545b89",
+        "mom_z": "d3d41798eb2439f5d4dceb716aa7fb05704bfab45014dcc70e3d7c31c65ae977",
+        "energy": "a8895f790dd2fd5b9d40b2cb8e99b32f5ebd4f06672a62243cc15696b71ceaa4",
+        "entropy": "d3f35c4f923303db78011dc6b8df1930fff45e701cfbbb029de0937529efec5c"
+      }
+    },
+    {
+      "variant": "parallel",
+      "steps": [
+        {
+          "seconds": 3.211168602,
+          "primitive_s": 0.288310764,
+          "thermal_s": 0.06012575
+        },
+        {
+          "seconds": 3.199450673,
+          "primitive_s": 0.293584024,
+          "thermal_s": 0.061242409
+        },
+        {
+          "seconds": 3.279036177,
+          "primitive_s": 0.298924875,
+          "thermal_s": 0.058771165
+        }
+      ],
+      "drift": 3.783640067922533e-12,
+      "field_and_halo_sha256": {
+        "rho": "78789da34c10bd923f9c8adaa90d5e612c7445f8be49128d467833b358b02bd7",
+        "mom_x": "50c60638d9a3350a3c8348cd859156ef3a3c2abd6769b8d9ce1469927657d4db",
+        "mom_y": "d203a2ec6062b5281751ca9a226a9173dce412b8e09bc32a690ea8167a545b89",
+        "mom_z": "d3d41798eb2439f5d4dceb716aa7fb05704bfab45014dcc70e3d7c31c65ae977",
+        "energy": "a8895f790dd2fd5b9d40b2cb8e99b32f5ebd4f06672a62243cc15696b71ceaa4",
+        "entropy": "d3f35c4f923303db78011dc6b8df1930fff45e701cfbbb029de0937529efec5c"
+      }
+    },
+    {
+      "variant": "original",
+      "steps": [
+        {
+          "seconds": 4.146010264,
+          "primitive_s": 1.066754345,
+          "thermal_s": 0.184949783
+        },
+        {
+          "seconds": 4.147186189,
+          "primitive_s": 1.085731222,
+          "thermal_s": 0.186580272
+        },
+        {
+          "seconds": 4.194520708,
+          "primitive_s": 1.075360354,
+          "thermal_s": 0.186931758
+        }
+      ],
+      "drift": 3.783640067922533e-12,
+      "field_and_halo_sha256": {
+        "rho": "78789da34c10bd923f9c8adaa90d5e612c7445f8be49128d467833b358b02bd7",
+        "mom_x": "50c60638d9a3350a3c8348cd859156ef3a3c2abd6769b8d9ce1469927657d4db",
+        "mom_y": "d203a2ec6062b5281751ca9a226a9173dce412b8e09bc32a690ea8167a545b89",
+        "mom_z": "d3d41798eb2439f5d4dceb716aa7fb05704bfab45014dcc70e3d7c31c65ae977",
+        "energy": "a8895f790dd2fd5b9d40b2cb8e99b32f5ebd4f06672a62243cc15696b71ceaa4",
+        "entropy": "d3f35c4f923303db78011dc6b8df1930fff45e701cfbbb029de0937529efec5c"
+      }
+    }
+  ],
+  "identical_fields_and_halos": true
+}
