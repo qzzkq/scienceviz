@@ -37,7 +37,7 @@ if(SV_DOUBLE_GRID)
     target_compile_definitions(svcore PUBLIC SV_DOUBLE_GRID)
 endif()
 
-option(SV_HYDRO_OPENMP "Parallelize CPU gas fluxes with OpenMP" OFF)
+option(SV_HYDRO_OPENMP "Parallelize CPU gas dynamics with OpenMP" OFF)
 if(SV_HYDRO_OPENMP)
     find_package(OpenMP REQUIRED COMPONENTS CXX)
     target_link_libraries(svcore PRIVATE OpenMP::OpenMP_CXX)

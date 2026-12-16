@@ -81,6 +81,9 @@ void primitives(Cells& cells, const PeriodicBlock& block, const HydroConfig3D& c
                 double a, Cells& w) {
     if (c.gas == GasKind3D::Adiabatic && c.dual_energy) block.sync(cells, 1);
     const double entropy_to_pressure = std::pow(a, -3 * (c.gamma - 1));
+#ifdef _OPENMP
+#pragma omp parallel for schedule(static) if(block.end-block.begin >= 16384)
+#endif
     for (std::size_t i = block.begin; i < block.end; ++i)
         w[i] = primitive_at(cells, i, block, c, entropy_to_pressure);
 }
@@ -249,6 +252,9 @@ void Hydro3D::step(Grid3D& grid, double dt, ScaleFactors3D a) const {
         primitives(cells, block, c, a.midpoint, w);
         const double gm1 = c.gamma - 1;
         const double a_power = std::pow(a.midpoint, 3 * gm1);
+#ifdef _OPENMP
+#pragma omp parallel for schedule(static) if(block.end-block.begin >= 16384)
+#endif
         for (std::size_t i = block.begin; i < block.end; ++i)
             set_thermal_state(cells[i], w[i][Pressure], a_power, gm1);
     }

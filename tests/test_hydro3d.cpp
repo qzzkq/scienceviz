@@ -242,7 +242,8 @@ void test_deferred_flux_exchange() {
         }
     } exchange;
 
-    auto reference = wave_grid(12);
+    // Exercise the OpenMP loops above the 16,384-cell threshold.
+    auto reference = wave_grid(27);
     auto slab = reference;
     Hydro3D().step(reference, 0.05);
     Hydro3D({}, &exchange).step(slab, 0.05);
